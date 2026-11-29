@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   screenshots:
-    uses: victory-sokolov/githooks/.github/workflows/playwright-visual-regression.yml@main
+    uses: victory-sokolov/github-actions/.github/workflows/playwright-visual-regression.yml@main
     with:
       install-command: npm ci && npm run build
       start-command: npm run start -- --hostname 127.0.0.1

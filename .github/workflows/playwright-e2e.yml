@@ -53,7 +53,7 @@ jobs:
                   working-directory: ${{ inputs.working-directory }}
 
             - name: 🎭 Install Playwright browsers
-              uses: victory-sokolov/githooks/.github/actions/playwright-browsers@main
+              uses: victory-sokolov/github-actions/.github/actions/playwright-browsers@main
               with:
                   playwright-version: ${{ inputs.playwright-version }}
                   browser: chromium firefox webkit

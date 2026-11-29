@@ -110,7 +110,7 @@ jobs:
       - name: Checkout visual tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: victory-sokolov/githooks
+          repository: victory-sokolov/github-actions
           ref: main
           path: .visual-tools
           persist-credentials: false
@@ -127,7 +127,7 @@ jobs:
         run: npm install --no-save --no-package-lock playwright@${{ inputs.playwright-version }} pixelmatch@7.1.0 pngjs@7.0.0
 
       - name: Install browser
-        uses: victory-sokolov/githooks/.github/actions/playwright-browsers@main
+        uses: victory-sokolov/github-actions/.github/actions/playwright-browsers@main
         with:
           playwright-version: ${{ inputs.playwright-version }}
           browser: ${{ inputs.browser }}
@@ -199,7 +199,7 @@ jobs:
       - name: Checkout visual tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: victory-sokolov/githooks
+          repository: victory-sokolov/github-actions
           ref: main
           path: .visual-tools
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -210,7 +210,7 @@ jobs:
       - name: Install visual tooling
         run: npm install --no-save --no-package-lock playwright@${{ inputs.playwright-version }} pixelmatch@7.1.0 pngjs@7.0.0
       - name: Install browser
-        uses: victory-sokolov/githooks/.github/actions/playwright-browsers@main
+        uses: victory-sokolov/github-actions/.github/actions/playwright-browsers@main
         with:
           playwright-version: ${{ inputs.playwright-version }}
           browser: ${{ inputs.browser }}
