@@ -10,6 +10,7 @@ This repository contains reusable GitHub Actions workflows for various automatio
 3. **NPM Release Workflow** - For releasing packages to npm or GitHub Packages
 4. **Dead Links Workflow** - For checking dead URLs and image links
 5. **Drizzle ORM Workflow** - For database migrations and schema checks
+6. **Playwright Visual Regression Workflow** - Compares route screenshots with approved baselines
 
 ### Security Workflows
 5. **Trivy Security Scan** - Reusable workflow for vulnerability, secret, and misconfiguration scanning
@@ -21,6 +22,18 @@ This repository contains reusable GitHub Actions workflows for various automatio
 9. **Hetzner Deployment Workflow** - Reusable workflow for validating, publishing, and deploying containerized applications to Hetzner with Pulumi
 
 ## 🚀 Quick Start
+
+### Playwright Visual Regression
+
+Call `.github/workflows/playwright-visual-regression.yml` from a pull request workflow. The workflow installs the requested browser, captures configured routes and viewports, compares them with PNGs in `.visual-baselines` on the pull request base branch, uploads an HTML gallery, and adds a PR summary. It shares browser caching and installation with `playwright-e2e.yml`. See [the Next.js caller example](../examples/visual-regression-nextjs.yml).
+
+Routes can be supplied as newline-separated paths or discovered from a sitemap. Viewports are JSON objects with `name`, `width`, and `height`. Use `mask-selectors` for dynamic regions, `theme` to emulate light or dark mode, and `threshold` / `max-diff-pixels` to tune pixel comparisons. Candidate, baseline, and diff images are in the uploaded artifact. New routes with no baseline, failed navigation, visual differences, and removed routes have separate report statuses.
+
+Baselines are never changed by the pull request workflow. Copy and configure [the approval caller example](../examples/approve-visual-baselines.yml) in the consuming repository, then run it from the default branch. It captures the supplied routes and pushes baseline updates in a separate commit. Review the resulting commit like any other code change. The reusable workflow rejects baseline updates from pull request events and grants write access only to the manual approval job.
+
+Both the pull request and baseline approval callers should use the same Playwright version and fixture setup. The workflow uses the same pinned Ubuntu runner, locale, timezone, device scale, viewport, reduced-motion setting, and font-readiness check for each capture. `auth-setup-command` can create a Playwright storage-state file at `storage-state` from non-secret fixtures.
+
+The comparison job uses read-only repository permissions. No secrets are declared by the reusable workflow; do not pass credentials through command inputs.
 
 ### Node.js CI Workflow
 

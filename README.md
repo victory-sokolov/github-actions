@@ -82,6 +82,13 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
         working-directory: './e2e'
   ```
 
+#### `playwright-visual-regression.yml`
+- **Purpose**: Capture and compare Playwright screenshots on pull requests
+- **Features**: Configurable routes or sitemap, desktop/mobile viewports, browser, theme, masks, pixel thresholds, HTML gallery, and PR summary
+- **Baselines**: Reads approved PNGs from `.visual-baselines` on the PR base branch; PR runs never update them
+- **Approval**: Copy [the manual approval caller example](.github/examples/approve-visual-baselines.yml) into the consuming repository and run it from the default branch to create or refresh baseline images
+- **Example**: [Next.js caller workflow](.github/examples/visual-regression-nextjs.yml)
+
 #### `dependabot.yml` (Auto-merge Dependabot PR)
 - **Purpose**: Automatically merges Dependabot pull requests
 - **Features**:

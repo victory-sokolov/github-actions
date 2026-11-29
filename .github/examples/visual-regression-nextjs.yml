@@ -1,0 +1,22 @@
+name: Visual regression
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    uses: victory-sokolov/githooks/.github/workflows/playwright-visual-regression.yml@main
+    with:
+      install-command: npm ci && npm run build
+      start-command: npm run start -- --hostname 127.0.0.1
+      base-url: http://127.0.0.1:3000
+      routes: |
+        /
+        /about
+      viewports: '[{"name":"desktop","width":1440,"height":900},{"name":"mobile","width":390,"height":844}]'
+      mask-selectors: |
+        [data-visual-mask]

@@ -52,16 +52,11 @@ jobs:
                   node-version: ${{ inputs.node-version }}
                   working-directory: ${{ inputs.working-directory }}
 
-            - name: Cache Playwright browsers
-              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: ~/.cache/ms-playwright
-                  key: ${{ runner.os }}-playwright-${{ inputs.playwright-version }}
-                  restore-keys: |
-                      ${{ runner.os }}-playwright-
-
             - name: 🎭 Install Playwright browsers
-              run: npx playwright@${{ inputs.playwright-version }} install --with-deps
+              uses: victory-sokolov/githooks/.github/actions/playwright-browsers@main
+              with:
+                  playwright-version: ${{ inputs.playwright-version }}
+                  browser: chromium firefox webkit
 
             - name: 🧪 Run Playwright tests
               run: ${{ inputs.test-command }}

@@ -1,0 +1,23 @@
+name: Setup Playwright browsers
+description: Cache and install a matching Playwright browser build
+inputs:
+  playwright-version:
+    description: Playwright package version
+    required: true
+  browser:
+    description: Space-separated browser engines to install
+    required: false
+    default: chromium firefox webkit
+runs:
+  using: composite
+  steps:
+    - name: Cache Playwright browsers
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ runner.os }}-playwright-${{ inputs.playwright-version }}
+        restore-keys: |
+          ${{ runner.os }}-playwright-
+    - name: Install Playwright browser
+      shell: bash
+      run: npx playwright@${{ inputs.playwright-version }} install --with-deps ${{ inputs.browser }}
