@@ -41,11 +41,13 @@ jobs:
             needs_qemu: ${{ steps.pick.outputs.needs_qemu }}
         steps:
             - id: pick
+              env:
+                PLATFORMS: ${{ inputs.platforms }}
               run: |
-                  if [[ "${{ inputs.platforms }}" == *","* ]]; then
+                  if [[ "$PLATFORMS" == *","* ]]; then
                       echo "runner=ubuntu-latest" >> "$GITHUB_OUTPUT"
                       echo "needs_qemu=true" >> "$GITHUB_OUTPUT"
-                  elif [[ "${{ inputs.platforms }}" == "linux/arm64" ]]; then
+                  elif [[ "$PLATFORMS" == "linux/arm64" ]]; then
                       echo "runner=ubuntu-24.04-arm" >> "$GITHUB_OUTPUT"
                       echo "needs_qemu=false" >> "$GITHUB_OUTPUT"
                   else
