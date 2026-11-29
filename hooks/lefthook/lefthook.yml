@@ -12,29 +12,43 @@ pre-commit:
       run: |
         git diff --cached --name-only --diff-filter=ACMR -z |
           xargs -0 -n 1 sh -c '
-            if [ "$#" -eq 0 ]; then
-              exit 0
-            fi
             file=$1
             if git show ":$file" | grep -nE "^(<<<<<<<|\\|\\|\\|\\|\\|\\|\\|)"; then
               echo "Unresolved merge conflict markers in $file" >&2
               exit 1
             fi
           ' sh
+    deps-sync:
+      priority: 1
+      glob: '**/package.json'
+      run: |
+        sfw bun install --lockfile-only --ignore-scripts
+        git add -- bun.lock bun.lockb 2>/dev/null || true
     format:
+      priority: 2
       run: bun run format
       stage_fixed: true
     lint:
+      priority: 3
       run: bun run lint
       stage_fixed: true
     typecheck:
+      priority: 4
+      glob: "*.{ts,tsx,js,jsx}"
       run: bun run typecheck
     duplicate-code:
+      priority: 5
+      glob: "*.{ts,tsx,js,jsx}"
       run: bun run jscpd
-    # ──────────────────────────────────────────────────────
-    # auto-update lockfile when package.json is staged
-    deps-sync:
-      glob: 'package.json'
-      run: |
-        sfw bun install --frozen-lockfile --ignore-scripts
-        git add bun.lock*
+
+post-merge:
+  commands:
+    bun-install:
+      glob: "{package.json,**/package.json,bun.lock,bun.lockb}"
+      run: bun install
+
+post-rewrite:
+  commands:
+    bun-install:
+      glob: "{package.json,**/package.json,bun.lock,bun.lockb}"
+      run: bun install
