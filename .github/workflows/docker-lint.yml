@@ -95,10 +95,13 @@ jobs:
 
             - name: Run Trivy vulnerability scanner
               uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+              env:
+                TRIVY_DISABLE_VEX_NOTICE: "true"
               with:
                 image-ref: ${{ inputs.image_name }}:${{ github.sha }}
                 format: table
                 exit-code: '1'
                 ignore-unfixed: true
+                version: v0.76.2
                 vuln-type: '${{ inputs.vuln_type }}'
                 severity: CRITICAL,HIGH

@@ -40,6 +40,7 @@ permissions:
 
 env:
     TRIVY_CONFIG_URL: https://raw.githubusercontent.com/victory-sokolov/github-actions/main/trivy.yaml
+    TRIVY_DISABLE_VEX_NOTICE: "true"
 
 jobs:
     trivy-scan:
@@ -52,7 +53,7 @@ jobs:
             - name: Setup Trivy
               uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
               with:
-                  version: latest
+                  version: v0.76.2
 
             - name: Get current date
               id: date
