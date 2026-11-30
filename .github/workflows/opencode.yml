@@ -12,7 +12,7 @@ on:
             model:
                 description: 'Model name to use for opencode'
                 required: false
-                default: 'opencode/glm-4.7'
+                default: 'opencode/glm-5.3'
                 type: string
     workflow_call:
         inputs:
