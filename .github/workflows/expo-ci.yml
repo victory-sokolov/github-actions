@@ -1,0 +1,139 @@
+name: Expo CI
+
+on:
+    workflow_call:
+        inputs:
+            build_type:
+                description: 'Build type'
+                required: false
+                default: 'cloud'
+                type: string
+
+        secrets:
+            EXPO_TOKEN:
+                description: 'Expo access token'
+                required: true
+
+    pull_request:
+        branches: [main]
+        paths:
+            - 'apps/mobile/**'
+            - '.github/workflows/expo-ci.yml'
+
+    workflow_dispatch:
+        inputs:
+            build_type:
+                description: 'Build type'
+                required: true
+                default: 'cloud'
+                type: choice
+                options:
+                    - cloud
+                    - local-android
+                    - local-ios
+                    - local-all
+
+jobs:
+    validate:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+            - name: Install dependencies
+              working-directory: apps/mobile
+              run: bun install --frozen-lockfile
+
+            - name: Expo Doctor
+              working-directory: apps/mobile
+              run: bun doctor
+
+            - name: Type Check
+              working-directory: apps/mobile
+              run: bun typecheck
+
+            - name: Lint
+              working-directory: apps/mobile
+              run: bun lint
+
+            - name: Tests
+              working-directory: apps/mobile
+              run: bun run test
+
+    build-cloud:
+        needs: validate
+        if: github.event_name == 'pull_request' || inputs.build_type == 'cloud'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+            - name: Install dependencies
+              working-directory: apps/mobile
+              run: bun install --frozen-lockfile
+
+            - name: Setup EAS
+              uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # 9.0.2
+              with:
+                  eas-version: latest
+                  token: ${{ secrets.EXPO_TOKEN }}
+
+            - name: Build on EAS (cloud)
+              working-directory: apps/mobile
+              run: eas build --platform all --profile production --no-wait
+
+    build-local-android:
+        needs: validate
+        if: inputs.build_type == 'local-android' || inputs.build_type == 'local-all'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+            - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+              with:
+                  distribution: temurin
+                  java-version: 17
+
+            - name: Setup Android SDK
+              uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+            - name: Install dependencies
+              working-directory: apps/mobile
+              run: bun install --frozen-lockfile
+
+            - name: Setup EAS
+              uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # 9.0.2
+              with:
+                  eas-version: latest
+                  token: ${{ secrets.EXPO_TOKEN }}
+
+            - name: Build Android (local)
+              working-directory: apps/mobile
+              run: eas build --platform android --profile development --local
+
+    build-local-ios:
+        needs: validate
+        if: inputs.build_type == 'local-ios' || inputs.build_type == 'local-all'
+        runs-on: macos-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+            - name: Install dependencies
+              working-directory: apps/mobile
+              run: bun install --frozen-lockfile
+
+            - name: Setup EAS
+              uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # 9.0.2
+              with:
+                  eas-version: latest
+                  token: ${{ secrets.EXPO_TOKEN }}
+
+            - name: Build iOS (local)
+              working-directory: apps/mobile
+              run: eas build --platform ios --profile development --local
