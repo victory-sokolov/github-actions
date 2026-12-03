@@ -24,73 +24,55 @@ runs:
     - name: 🔍 Run lint
       if: steps.scripts.outputs.build == 'true' && inputs.skip-build != 'true'
       shell: bash
-      run: |
-        if [ -f turbo.json ]; then
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bunx' }} turbo run lint --filter="${{ inputs.turbo-filter }}"
-        else
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bun' }} run lint
-        fi
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" lint
 
     - name: 🔐 Run typecheck
       if: steps.scripts.outputs.typecheck == 'true'
       shell: bash
-      run: |
-        if [ -f turbo.json ]; then
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bunx' }} turbo run typecheck --filter="${{ inputs.turbo-filter }}"
-        else
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bun' }} run typecheck
-        fi
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" typecheck
 
     - name: 🔍 Check for duplicate code
       if: steps.scripts.outputs.jscpd == 'true'
       shell: bash
-      run: |
-        if [ -f turbo.json ]; then
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bunx' }} turbo run jscpd --filter="${{ inputs.turbo-filter }}"
-        else
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bun' }} run jscpd
-        fi
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" jscpd
 
     - name: 🧪 Run tests
       if: steps.scripts.outputs.test == 'true'
       shell: bash
-      run: |
-        if [ -f turbo.json ]; then
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bunx' }} turbo run test:coverage --filter="${{ inputs.turbo-filter }}"
-        else
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bun' }} run test:coverage
-        fi
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" test:coverage
 
     - name: ✅ Check formatting
       if: steps.scripts.outputs.format_check == 'true'
       shell: bash
-      run: |
-        if [ -f turbo.json ]; then
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bunx' }} turbo run format:check --filter="${{ inputs.turbo-filter }}"
-        else
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bun' }} run format:check
-        fi
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" format:check
 
     - name: ✅ Run Knip
       if: steps.scripts.outputs.knip == 'true'
       shell: bash
-      run: |
-        if [ -f turbo.json ]; then
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bunx' }} turbo run knip --filter="${{ inputs.turbo-filter }}"
-        else
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bun' }} run knip --cache
-        fi
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" knip
 
     - name: 🔒 Run security audit
       if: steps.scripts.outputs.audit == 'true'
       shell: bash
-      run: |
-        if [ -f turbo.json ]; then
-          ${{ inputs.package-manager == 'pnpm' && 'pnpm' || 'bunx' }} turbo run audit --filter="${{ inputs.turbo-filter }}"
-        else
-          if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-            pnpm audit --audit-level=moderate
-          else
-            bun audit --moderate
-          fi
-        fi
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" audit
