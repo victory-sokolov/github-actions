@@ -3,68 +3,31 @@ name: Docker Lint
 on:
     workflow_call:
         inputs:
-            directory:
-                description: 'Directory to scan with Checkov'
-                required: false
-                type: string
-                default: '.'
             dockerfile_path:
-                description: 'Path to the Dockerfile to build and scan'
-                required: false
+                description: 'Path to the Dockerfile to lint, build and scan'
                 type: string
                 default: './Dockerfile'
             context:
                 description: 'Docker build context'
-                required: false
                 type: string
                 default: '.'
             image_name:
                 description: 'Temporary image name used for the Trivy scan'
-                required: false
                 type: string
                 default: 'docker-lint'
             vuln_type:
                 description: 'Trivy package types to scan'
-                required: false
                 type: string
-                default: 'os'
+                default: 'os,library'
+            severity:
+                description: 'Severities that fail the job'
+                type: string
+                default: 'CRITICAL,HIGH'
             skip_check:
                 description: 'Comma-separated Checkov checks to skip'
-                required: false
                 type: string
-                default: 'CKV_DOCKER_2,CKV_DOCKER_3'
-    workflow_dispatch:
-        inputs:
-            directory:
-                description: 'Directory to scan with Checkov'
-                required: false
-                type: string
-                default: '.'
-            dockerfile_path:
-                description: 'Path to the Dockerfile to build and scan'
-                required: false
-                type: string
-                default: './Dockerfile'
-            context:
-                description: 'Docker build context'
-                required: false
-                type: string
-                default: '.'
-            image_name:
-                description: 'Temporary image name used for the Trivy scan'
-                required: false
-                type: string
-                default: 'docker-lint'
-            vuln_type:
-                description: 'Trivy package types to scan'
-                required: false
-                type: string
-                default: 'os'
-            skip_check:
-                description: 'Comma-separated Checkov checks to skip'
-                required: false
-                type: string
-                default: 'CKV_DOCKER_2,CKV_DOCKER_3'
+                # CKV_DOCKER_2: HEALTHCHECK is defined in compose, not the image
+                default: 'CKV_DOCKER_2'
 
 permissions:
     contents: read
@@ -72,36 +35,52 @@ permissions:
 jobs:
     docker-lint:
         runs-on: ubuntu-latest
+        timeout-minutes: 10
 
         steps:
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-            - name: Lint Dockerfile using Checkov
-              id: checkov
+            - name: Lint Dockerfile with hadolint
+              uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+              with:
+                  dockerfile: ${{ inputs.dockerfile_path }}
+                  failure-threshold: warning
+
+            - name: Lint Dockerfile with Checkov
               uses: bridgecrewio/checkov-action@99bb2caf247dfd9f03cf984373bc6043d4e32ebf # v12.1347.0
               with:
-                  directory: ${{ inputs.directory }}
+                  file: ${{ inputs.dockerfile_path }}
                   framework: dockerfile
                   quiet: true
-                  container_user: 1000
                   skip_check: ${{ inputs.skip_check }}
 
-            - name: Build image from Dockerfile
-              run: >
-                  docker build -f "${{ inputs.dockerfile_path }}" -t "${{
-                  inputs.image_name }}:${{ github.sha }}" "${{ inputs.context
-                  }}"
+            - name: Set up Buildx
+              uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+            - name: Build image
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+              with:
+                  context: ${{ inputs.context }}
+                  file: ${{ inputs.dockerfile_path }}
+                  load: true
+                  push: false
+                  pull: true
+                  tags: ${{ inputs.image_name }}:${{ github.sha }}
+                  cache-from: type=gha
+                  cache-to: type=gha,mode=max
 
             - name: Run Trivy vulnerability scanner
               uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
               env:
-                TRIVY_DISABLE_VEX_NOTICE: "true"
+                  TRIVY_DISABLE_VEX_NOTICE: 'true'
               with:
-                image-ref: ${{ inputs.image_name }}:${{ github.sha }}
-                format: table
-                exit-code: '1'
-                ignore-unfixed: true
-                version: v0.76.2
-                vuln-type: '${{ inputs.vuln_type }}'
-                severity: CRITICAL,HIGH
+                  image-ref: ${{ inputs.image_name }}:${{ github.sha }}
+                  format: table
+                  exit-code: '1'
+                  ignore-unfixed: true
+                  version: v0.76.2
+                  vuln-type: ${{ inputs.vuln_type }}
+                  severity: ${{ inputs.severity }}
