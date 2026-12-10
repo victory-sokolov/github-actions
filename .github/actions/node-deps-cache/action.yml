@@ -114,6 +114,8 @@ runs:
     - name: Install dependencies
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+      env:
+        IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
       run: |
         PM="${{ steps.detect.outputs.package-manager }}"
         echo "📦 Installing dependencies using $PM..."
@@ -122,7 +124,7 @@ runs:
 
         case "$PM" in
           bun)
-            if [ "${{ inputs.ignore-scripts }}" = "true" ]; then
+            if [ "$IGNORE_SCRIPTS" = "true" ]; then
               sfw bun install --frozen-lockfile --ignore-scripts
             else
               sfw bun install --frozen-lockfile
