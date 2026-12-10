@@ -11,6 +11,7 @@ This repository contains reusable GitHub Actions workflows for various automatio
 4. **Dead Links Workflow** - For checking dead URLs and image links
 5. **Drizzle ORM Workflow** - For database migrations and schema checks
 6. **Playwright Visual Regression Workflow** - Compares route screenshots with approved baselines
+7. **Lighthouse CI Workflow** - Builds a project and runs Lighthouse CI for pull requests and manual runs
 
 ### Security Workflows
 5. **Trivy Security Scan** - Reusable workflow for vulnerability, secret, and misconfiguration scanning
@@ -53,6 +54,27 @@ jobs:
     uses: victory-sokolov/github-actions/.github/workflows/node-ci.yml@main
     with:
       package-manager: 'pnpm'  # or 'bun'
+```
+
+### Lighthouse CI Workflow
+
+Call `.github/workflows/lighthouse.yml` from a pull-request and/or manual workflow. It checks out the PR head (or the selected commit for a manual run), installs Bun dependencies using the repository's `.nvmrc` and latest Bun, builds the project, and runs `bunx lhci autorun`. The caller controls the pull-request branches and event types; the optional secrets are passed through to the Lighthouse job.
+
+```yaml
+name: Lighthouse CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, master]
+    types: [opened, reopened, synchronize, labeled]
+
+jobs:
+  lighthouseci:
+    uses: victory-sokolov/github-actions/.github/workflows/lighthouse.yml@main
+    secrets:
+      DOTENV_PRIVATE_KEY: ${{ secrets.DOTENV_PRIVATE_KEY }}
+      LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
 ```
 
 ### Auto-merge Dependabot PR Workflow
@@ -108,7 +130,7 @@ jobs:
       ghcr_token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-Leave `image_tag` empty to build, validate, publish, and deploy `sha-<commit SHA>`. Set `image_tag` to deploy an already published image instead. Override `smoke_test_command`, `publish_platforms`, or the Pulumi config key inputs when your repository uses different conventions.
+Leave `image_tag` empty to build, validate, publish, and deploy `sha-<commit SHA>`. Set `image_tag` to deploy an already published image instead. The workflow runs its built-in smoke-test script and installs deployment dependencies with `bun install`; configure the smoke-test container and env-file inputs, `publish_platforms`, or the Pulumi config keys as needed.
 
 ## 📋 Node.js CI Workflow Details
 

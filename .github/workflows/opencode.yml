@@ -22,7 +22,6 @@ on:
                 type: string
 
 permissions:
-    id-token: write
     contents: read
     pull-requests: read
     issues: read
@@ -36,11 +35,18 @@ jobs:
         if: |
             github.event_name == 'workflow_dispatch' ||
             github.event_name == 'workflow_call' ||
-            contains(github.event.comment.body, ' /oc') ||
-            startsWith(github.event.comment.body, '/oc') ||
-            contains(github.event.comment.body, ' /opencode') ||
-            startsWith(github.event.comment.body, '/opencode')
+            (
+                contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+                (
+                    startsWith(github.event.comment.body, '/oc') ||
+                    startsWith(github.event.comment.body, '/opencode')
+                )
+            )
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pull-requests: read
+            issues: read
         steps:
             - name: Checkout repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,5 +1,8 @@
 name: Expo CI
 
+permissions:
+    contents: read
+
 on:
     workflow_call:
         inputs:
@@ -63,7 +66,7 @@ jobs:
 
     build-cloud:
         needs: validate
-        if: github.event_name == 'pull_request' || inputs.build_type == 'cloud'
+        if: github.event_name != 'pull_request' && inputs.build_type == 'cloud'
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -50,12 +50,6 @@ on:
                 required: false
                 type: boolean
                 default: false
-            smoke_test_command:
-                description: Shell command used to smoke test the validated image.
-                required: false
-                type: string
-                default: 'bash scripts/smoke-test-image.sh "$IMAGE_REF"
-                    "$SMOKE_TEST_CONTAINER_NAME" "$SMOKE_TEST_ENV_FILE"'
             smoke_test_container_name:
                 description: Container name passed to the smoke test command.
                 required: false
@@ -71,11 +65,6 @@ on:
                 required: false
                 type: string
                 default: infra
-            install_command:
-                description: Command used to install deployment dependencies.
-                required: false
-                type: string
-                default: bun install
             bun_version:
                 description: Bun version used for deployment tooling.
                 required: false
@@ -170,12 +159,6 @@ on:
                 required: false
                 type: boolean
                 default: false
-            smoke_test_command:
-                description: Shell command used to smoke test the validated image.
-                required: false
-                type: string
-                default: 'bash scripts/smoke-test-image.sh "$IMAGE_REF"
-                    "$SMOKE_TEST_CONTAINER_NAME" "$SMOKE_TEST_ENV_FILE"'
             smoke_test_container_name:
                 description: Container name passed to the smoke test command.
                 required: false
@@ -191,11 +174,6 @@ on:
                 required: false
                 type: string
                 default: infra
-            install_command:
-                description: Command used to install deployment dependencies.
-                required: false
-                type: string
-                default: bun install
             bun_version:
                 description: Bun version used for deployment tooling.
                 required: false
@@ -289,23 +267,45 @@ jobs:
             - name: Set image reference
               id: image
               shell: bash
+              env:
+                  INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+                  INPUT_IMAGE_REPOSITORY: ${{ inputs.image_repository }}
+                  INPUT_LOCAL_IMAGE_NAME: ${{ inputs.local_image_name }}
+                  REPOSITORY: ${{ github.repository }}
+                  REPOSITORY_NAME: ${{ github.event.repository.name }}
+                  COMMIT_SHA: ${{ github.sha }}
               run: |
                   set -euo pipefail
 
-                  TAG="${{ inputs.image_tag }}"
-                  IMAGE_REPOSITORY="${{ inputs.image_repository }}"
-                  LOCAL_IMAGE_NAME="${{ inputs.local_image_name }}"
+                  TAG="$INPUT_IMAGE_TAG"
+                  IMAGE_REPOSITORY="$INPUT_IMAGE_REPOSITORY"
+                  LOCAL_IMAGE_NAME="$INPUT_LOCAL_IMAGE_NAME"
 
                   if [ -z "$IMAGE_REPOSITORY" ]; then
-                    IMAGE_REPOSITORY="ghcr.io/${{ github.repository }}"
+                    IMAGE_REPOSITORY="ghcr.io/$REPOSITORY"
                   fi
 
                   if [ -z "$LOCAL_IMAGE_NAME" ]; then
-                    LOCAL_IMAGE_NAME="${{ github.event.repository.name }}-deploy-smoke"
+                    LOCAL_IMAGE_NAME="${REPOSITORY_NAME}-deploy-smoke"
+                  fi
+
+                  if [[ -n "$TAG" && ! "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+                    echo "Error: Invalid Docker image tag."
+                    exit 1
+                  fi
+
+                  if [[ ! "$IMAGE_REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]*$ ]]; then
+                    echo "Error: Invalid image repository."
+                    exit 1
+                  fi
+
+                  if [[ ! "$LOCAL_IMAGE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+                    echo "Error: Invalid local image name."
+                    exit 1
                   fi
 
                   if [ -z "$TAG" ]; then
-                    TAG="sha-${{ github.sha }}"
+                    TAG="sha-${COMMIT_SHA}"
                     echo "ref=${LOCAL_IMAGE_NAME}:${TAG}" >> "$GITHUB_OUTPUT"
                     echo "mode=build" >> "$GITHUB_OUTPUT"
                   else
@@ -318,9 +318,12 @@ jobs:
             - name: Login to GHCR
               if: steps.image.outputs.mode == 'pull'
               shell: bash
+              env:
+                  GHCR_TOKEN: ${{ secrets.ghcr_token || github.token }}
+                  GHCR_USERNAME: ${{ github.actor }}
               run: |
                   set -euo pipefail
-                  echo "${{ secrets.ghcr_token || github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+                  printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
 
             - name: Set up Docker Buildx
               if: steps.image.outputs.mode == 'pull'
@@ -328,25 +331,35 @@ jobs:
 
             - name: Build production image
               if: steps.image.outputs.mode == 'build'
-              run: >-
-                  docker build -f "${{ inputs.dockerfile_path }}" "${{
-                  inputs.docker_build_context }}" --target "${{
-                  inputs.docker_target }}" -t "${{ steps.image.outputs.ref }}"
+              env:
+                  DOCKERFILE_PATH: ${{ inputs.dockerfile_path }}
+                  DOCKER_BUILD_CONTEXT: ${{ inputs.docker_build_context }}
+                  DOCKER_TARGET: ${{ inputs.docker_target }}
+                  IMAGE_REF: ${{ steps.image.outputs.ref }}
+              run: |
+                  set -euo pipefail
+                  docker build -f "$DOCKERFILE_PATH" "$DOCKER_BUILD_CONTEXT" \
+                    --target "$DOCKER_TARGET" -t "$IMAGE_REF"
 
             - name: Pull production image
               if: steps.image.outputs.mode == 'pull'
-              run: docker pull "${{ steps.image.outputs.ref }}"
+              env:
+                  IMAGE_REF: ${{ steps.image.outputs.ref }}
+              run: docker pull "$IMAGE_REF"
 
             - name: Verify ARM64 image support
               if: steps.image.outputs.mode == 'pull'
               shell: bash
+              env:
+                  IMAGE_REF: ${{ steps.image.outputs.ref }}
+                  ARM64_PLATFORM: ${{ inputs.arm64_platform }}
               run: |
                   set -euo pipefail
-                  INSPECT_OUTPUT="$(docker buildx imagetools inspect "${{ steps.image.outputs.ref }}")"
+                  INSPECT_OUTPUT="$(docker buildx imagetools inspect "$IMAGE_REF")"
                   echo "$INSPECT_OUTPUT"
 
-                  if ! grep -q "${{ inputs.arm64_platform }}" <<<"$INSPECT_OUTPUT"; then
-                    echo "Image ${{ steps.image.outputs.ref }} does not include a ${{ inputs.arm64_platform }} manifest."
+                  if ! grep -qF -- "$ARM64_PLATFORM" <<<"$INSPECT_OUTPUT"; then
+                    echo "Image $IMAGE_REF does not include a $ARM64_PLATFORM manifest."
                     echo "The target Hetzner server requires that image variant before deployment can proceed."
                     exit 1
                   fi
@@ -360,7 +373,8 @@ jobs:
                   SMOKE_TEST_ENV_FILE: ${{ inputs.smoke_test_env_file }}
               run: |
                   set -euo pipefail
-                  eval "${{ inputs.smoke_test_command }}"
+                  bash scripts/smoke-test-image.sh \
+                    "$IMAGE_REF" "$SMOKE_TEST_CONTAINER_NAME" "$SMOKE_TEST_ENV_FILE"
 
     publish-image:
         name: Publish Docker Image
@@ -421,44 +435,23 @@ jobs:
 
             - name: Install Dependencies
               working-directory: ${{ inputs.deploy_working_directory }}
-              run: ${{ inputs.install_command }}
+              run: bun install
 
             - name: Deploy with Pulumi
               shell: bash
               working-directory: ${{ inputs.deploy_working_directory }}
-              run: |
-                  set -euo pipefail
-
-                  if [ -z "$PULUMI_BACKEND_URL" ]; then
-                    echo "Error: PULUMI_BACKEND_URL is not set."
-                    exit 1
-                  fi
-
-                  TAG="${{ inputs.image_tag }}"
-                  GHCR_USERNAME="${{ inputs.ghcr_username }}"
-
-                  if [ -z "$TAG" ]; then
-                    TAG="sha-${{ github.sha }}"
-                  fi
-
-                  if [ -z "$GHCR_USERNAME" ]; then
-                    GHCR_USERNAME="${{ github.repository_owner }}"
-                  fi
-
-                  pulumi login "$PULUMI_BACKEND_URL"
-                  pulumi stack select "${{ inputs.pulumi_stack }}" || pulumi stack init "${{ inputs.pulumi_stack }}"
-
-                  pulumi config set "${{ inputs.pulumi_hetzner_token_key }}" "$HETZNER_TOKEN" --secret
-                  pulumi config set "${{ inputs.pulumi_ssh_public_key_key }}" "$SSH_PUBLIC_KEY" --secret
-                  pulumi config set "${{ inputs.pulumi_ssh_private_key_key }}" "$SSH_PRIVATE_KEY" --secret
-                  pulumi config set "${{ inputs.pulumi_ghcr_token_key }}" "$GHCR_TOKEN" --secret
-                  pulumi config set "${{ inputs.pulumi_ghcr_username_key }}" "$GHCR_USERNAME"
-
-                  pulumi up \
-                    --yes \
-                    --message "Deploying image tag $TAG via GitHub Actions" \
-                    -c "${{ inputs.image_tag_config_key }}=$TAG"
               env:
+                  INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+                  INPUT_GHCR_USERNAME: ${{ inputs.ghcr_username }}
+                  PULUMI_STACK: ${{ inputs.pulumi_stack }}
+                  IMAGE_TAG_CONFIG_KEY: ${{ inputs.image_tag_config_key }}
+                  HETZNER_TOKEN_CONFIG_KEY: ${{ inputs.pulumi_hetzner_token_key }}
+                  SSH_PUBLIC_KEY_CONFIG_KEY: ${{ inputs.pulumi_ssh_public_key_key }}
+                  SSH_PRIVATE_KEY_CONFIG_KEY: ${{ inputs.pulumi_ssh_private_key_key }}
+                  GHCR_TOKEN_CONFIG_KEY: ${{ inputs.pulumi_ghcr_token_key }}
+                  GHCR_USERNAME_CONFIG_KEY: ${{ inputs.pulumi_ghcr_username_key }}
+                  REPOSITORY_OWNER: ${{ github.repository_owner }}
+                  COMMIT_SHA: ${{ github.sha }}
                   PULUMI_CONFIG_PASSPHRASE: ${{ secrets.pulumi_config_passphrase ||
                       secrets.PULUMI_CONFIG_PASSPHRASE }}
                   PULUMI_BACKEND_URL: ${{ secrets.pulumi_backend_url || secrets.PULUMI_BACKEND_URL }}
@@ -467,3 +460,53 @@ jobs:
                   SSH_PRIVATE_KEY: ${{ secrets.ssh_private_key || secrets.SSH_PRIVATE_KEY }}
                   GHCR_TOKEN: ${{ secrets.ghcr_token || github.token }}
                   DOTENV_PRIVATE_KEY: ${{ secrets.dotenv_private_key || secrets.DOTENV_PRIVATE_KEY }}
+              run: |
+                  set -euo pipefail
+
+                  if [ -z "$PULUMI_BACKEND_URL" ]; then
+                    echo "Error: PULUMI_BACKEND_URL is not set."
+                    exit 1
+                  fi
+
+                  TAG="$INPUT_IMAGE_TAG"
+                  GHCR_USERNAME="$INPUT_GHCR_USERNAME"
+
+                  if [ -z "$TAG" ]; then
+                    TAG="sha-${COMMIT_SHA}"
+                  fi
+
+                  if [ -z "$GHCR_USERNAME" ]; then
+                    GHCR_USERNAME="$REPOSITORY_OWNER"
+                  fi
+
+                  if [[ ! "$PULUMI_STACK" =~ ^[A-Za-z0-9_./-]+$ || "$PULUMI_STACK" == -* ]]; then
+                    echo "Error: Invalid Pulumi stack name."
+                    exit 1
+                  fi
+
+                  for key in \
+                    "$IMAGE_TAG_CONFIG_KEY" \
+                    "$HETZNER_TOKEN_CONFIG_KEY" \
+                    "$SSH_PUBLIC_KEY_CONFIG_KEY" \
+                    "$SSH_PRIVATE_KEY_CONFIG_KEY" \
+                    "$GHCR_TOKEN_CONFIG_KEY" \
+                    "$GHCR_USERNAME_CONFIG_KEY"; do
+                    if [[ ! "$key" =~ ^[A-Za-z][A-Za-z0-9_.:-]*$ ]]; then
+                      echo "Error: Invalid Pulumi config key."
+                      exit 1
+                    fi
+                  done
+
+                  pulumi login "$PULUMI_BACKEND_URL"
+                  pulumi stack select "$PULUMI_STACK" || pulumi stack init "$PULUMI_STACK"
+
+                  pulumi config set "$HETZNER_TOKEN_CONFIG_KEY" "$HETZNER_TOKEN" --secret
+                  pulumi config set "$SSH_PUBLIC_KEY_CONFIG_KEY" "$SSH_PUBLIC_KEY" --secret
+                  pulumi config set "$SSH_PRIVATE_KEY_CONFIG_KEY" "$SSH_PRIVATE_KEY" --secret
+                  pulumi config set "$GHCR_TOKEN_CONFIG_KEY" "$GHCR_TOKEN" --secret
+                  pulumi config set "$GHCR_USERNAME_CONFIG_KEY" "$GHCR_USERNAME"
+
+                  pulumi up \
+                    --yes \
+                    --message "Deploying image tag $TAG via GitHub Actions" \
+                    -c "${IMAGE_TAG_CONFIG_KEY}=$TAG"

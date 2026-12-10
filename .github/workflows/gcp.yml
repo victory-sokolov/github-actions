@@ -65,11 +65,15 @@ jobs:
   build-push-gcr:
     name: Build and Push to GCP
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       IMAGE_NAME: ${{ inputs.image_name }}
       PROJECT_ID: ${{ inputs.project_id }}
       REGISTRY_NAME: ${{ inputs.docker_repository }}
       GCP_REGION: ${{ inputs.gcp_region }}
+      DOCKERFILE_PATH: ${{ inputs.dockerfile_path }}
+      VERSION_BUMP: ${{ inputs.version_bump }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,12 +88,20 @@ jobs:
           project_id: ${{ env.PROJECT_ID }}
 
       - name: Build Docker Image
-        run: docker build -t "$IMAGE_NAME":latest ${{ inputs.dockerfile_path }}
+        run: docker build -t "$IMAGE_NAME":latest "$DOCKERFILE_PATH"
 
       - name: Automatic Tagging of Releases
         id: increment-git-tag
         run: |
-          bash ./scripts/git_update.sh -v ${{ inputs.version_bump }}
+          case "$VERSION_BUMP" in
+            major|minor|patch) ;;
+            *)
+              echo "Error: version_bump must be major, minor, or patch."
+              exit 1
+              ;;
+          esac
+
+          bash ./scripts/git_update.sh -v "$VERSION_BUMP"
 
       - name: Configure Docker Client
         run: |-
