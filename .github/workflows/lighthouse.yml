@@ -1,6 +1,12 @@
 name: Lighthouse CI
 
 on:
+  workflow_call:
+    secrets:
+      DOTENV_PRIVATE_KEY:
+        required: false
+      LHCI_GITHUB_APP_TOKEN:
+        required: false
   pull_request:
     branches: [main, master]
     types: [opened, reopened, synchronize, labeled]
@@ -28,11 +34,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: 📦 Setup dependencies with cache
         uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
         with:
           package-manager: bun
+          node-version-file: .nvmrc
+          bun-version: latest
+          ignore-scripts: 'false'
 
       - name: 🏗️ Build project
         run: bun run build

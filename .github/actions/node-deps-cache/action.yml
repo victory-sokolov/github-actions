@@ -10,10 +10,18 @@ inputs:
     description: 'Node.js version to use'
     required: false
     default: '24'
+  node-version-file:
+    description: 'File containing the Node.js version to use'
+    required: false
+    default: ''
   bun-version:
     description: 'Bun version to use'
     required: false
     default: '1.4.5'
+  ignore-scripts:
+    description: 'Skip package lifecycle scripts during Bun installation'
+    required: false
+    default: 'true'
   pnpm-version:
     description: 'pnpm version to use'
     required: false
@@ -65,7 +73,8 @@ runs:
     - name: 🌿 Setup Node.js
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version: ${{ inputs.node-version }}
+        node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
+        node-version-file: ${{ inputs.node-version-file }}
         cache: ${{ steps.detect.outputs.package-manager != 'bun' && steps.detect.outputs.package-manager || '' }}
         cache-dependency-path: ${{ inputs.working-directory }}/${{ steps.detect.outputs.package-manager == 'pnpm' && 'pnpm-lock.yaml' || 'package-lock.json' }}
         registry-url: ${{ inputs.registry == 'github' && 'https://npm.pkg.github.com' || '' }}
@@ -113,7 +122,11 @@ runs:
 
         case "$PM" in
           bun)
-            sfw bun ci --ignore-scripts
+            if [ "${{ inputs.ignore-scripts }}" = "true" ]; then
+              sfw bun install --frozen-lockfile --ignore-scripts
+            else
+              sfw bun install --frozen-lockfile
+            fi
             ;;
           pnpm)
             sfw pnpm install --frozen-lockfile --ignore-scripts
