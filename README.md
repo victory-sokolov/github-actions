@@ -4,7 +4,7 @@ Git hooks collection
 ## Available Git Hooks
 
 This repository contains various Git hooks that can be used to enforce development practices and automate tasks.
-Update interactively Git actions: `npx actions-up --include-branches`
+Update interactively Git actions: `npx actions-up --include-branches -y`
 
 ### Client-Side Hooks
 
@@ -331,3 +331,35 @@ Use a reviewed immutable commit SHA for reproducibility. The shared workflow mus
 - Fork and Dependabot PRs are not suitable for secret-backed deployment. Only use trusted same-repository branches. A label is not a security sandbox: PR code can access preview credentials. Do not execute untrusted code using pull_request_target.
 - Worker URLs are public unless protected separately; use synthetic data and separate preview credentials. Check free-tier quotas.
 - If cleanup fails, delete only the matching preview Worker manually after verifying the PR is closed.
+
+### Fly.io PR previews
+
+The reusable `.github/workflows/fly-preview.yml` workflow deploys a trusted same-repository PR when labeled `preview`, updates it on new commits, and destroys the review app on close. It uses the official Fly review-app action; deployment settings live in the consuming application's Fly TOML file.
+
+1. Install flyctl, sign in with `fly auth login`, and create a dedicated preview organization. Review current billing and quotas.
+2. Use `fly tokens create org --help` to create a scoped organization token with an appropriate expiry (app-only tokens cannot create review apps).
+3. Set repository secret `FLY_API_TOKEN` and variable `FLY_PREVIEW_ORG` to the organization slug. Optional secret `FLY_PREVIEW_SECRETS` holds preview-only runtime values in the upstream action's space-separated KEY=VALUE format; verify escaping for complex values. Never share production credentials.
+4. Add a Fly configuration file (default `fly.preview.toml`) and compatible Dockerfile. See the [Bun Dockerfile and configuration templates](https://github.com/victory-sokolov/dockerfiles/tree/main/node/fly-preview).
+5. Create `.github/workflows/fly-preview.yml` in the consuming repository:
+
+```yaml
+name: Fly.io preview
+
+on:
+    pull_request:
+        types: [opened, reopened, synchronize, labeled, closed]
+
+permissions:
+    contents: read
+
+jobs:
+    preview:
+        uses: victory-sokolov/github-actions/.github/workflows/fly-preview.yml@main
+        with:
+            org: ${{ vars.FLY_PREVIEW_ORG }}
+        secrets:
+            FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+            FLY_PREVIEW_SECRETS: ${{ secrets.FLY_PREVIEW_SECRETS }}
+```
+
+The caller requires pull_request events opened, reopened, synchronize, labeled and closed. The `org` input is required; `config` optionally overrides the configuration filename. Forks and Dependabot PRs are excluded. The deployment URL is exposed via the GitHub environment, not a custom comment. Removing the label does not delete the app; closing the PR triggers cleanup. Only label trusted branches; the label is not a security sandbox. Use isolated preview data, protect public preview URLs where necessary, and verify deployment and cleanup before broader rollout. Build-time secrets and dynamic auth origins are not automatically configured.
