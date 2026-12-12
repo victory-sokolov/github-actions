@@ -1,0 +1,126 @@
+name: Cloudflare PR preview
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        type: string
+        required: true
+      working-directory:
+        type: string
+        default: '.'
+      build-command:
+        type: string
+        default: 'bun run build'
+      config:
+        type: string
+        default: 'wrangler.jsonc'
+      preview-label:
+        type: string
+        default: 'preview'
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+      PREVIEW_BUILD_ENV:
+        required: false
+      PREVIEW_RUNTIME_ENV:
+        required: false
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action == 'closed' || inputs.preview-label == '' || contains(github.event.pull_request.labels.*.name, inputs.preview-label))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: cloudflare-preview-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.action == 'closed' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate preview name
+        id: name
+        env:
+          PROJECT: ${{ inputs.project-name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || exit 1
+          echo "worker=preview-$PROJECT-pr-$PR" >> "$GITHUB_OUTPUT"
+      - name: Install dependencies
+        if: github.event.action != 'closed'
+        run: bun install --frozen-lockfile
+      - name: Build
+        if: github.event.action != 'closed'
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command }}
+          BUILD_ENV: ${{ secrets.PREVIEW_BUILD_ENV }}
+        run: |
+          if [[ -n "$BUILD_ENV" ]]; then
+            umask 077
+            printf '%s' "$BUILD_ENV" > .env.production.local
+            trap 'rm -f .env.production.local' EXIT
+          fi
+          bash -c "$BUILD_COMMAND"
+      - name: Deploy isolated worker
+        if: github.event.action != 'closed'
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER: ${{ steps.name.outputs.worker }}
+          CONFIG: ${{ inputs.config }}
+          RUNTIME_ENV: ${{ secrets.PREVIEW_RUNTIME_ENV }}
+        run: |
+          set -o pipefail
+          args=(deploy --config "$CONFIG" --name "$WORKER")
+          if [[ -n "$RUNTIME_ENV" ]]; then
+            umask 077
+            secret_file=$(mktemp)
+            trap 'rm -f "$secret_file"' EXIT
+            printf '%s' "$RUNTIME_ENV" > "$secret_file"
+            args+=(--secrets-file "$secret_file")
+          fi
+          bunx --package wrangler@4 wrangler "${args[@]}" | tee "$RUNNER_TEMP/preview-deploy.log"
+          url=$(grep -Eo "https://$WORKER\.[a-z0-9-]+\.workers\.dev" "$RUNNER_TEMP/preview-deploy.log" | head -1)
+          [[ -n "$url" ]]
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Delete preview worker
+        if: github.event.action == 'closed'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER: ${{ steps.name.outputs.worker }}
+        run: |
+          url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER"
+          status=$(curl -sS -o "$RUNNER_TEMP/delete.json" -w '%{http_code}' -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url")
+          [[ "$status" == 404 ]] || { [[ "$status" == 200 ]] && jq -e '.success == true' "$RUNNER_TEMP/delete.json"; }
+      - name: Update PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          URL: ${{ steps.deploy.outputs.url }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          if [[ "$ACTION" == closed ]]; then
+            body='<!-- cloudflare-preview --> Cloudflare preview removed.'
+          else
+            body="<!-- cloudflare-preview --> Cloudflare preview: $URL"
+          fi
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- cloudflare-preview -->"))) | .id' | tail -1)
+          if [[ -n "$id" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body"
+          else
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body"
+          fi
