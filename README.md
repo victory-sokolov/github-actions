@@ -203,4 +203,131 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
 
 ### Cloudflare PR previews
 
-Use `.github/workflows/cloudflare-preview.yml` with a dedicated preview-only Cloudflare account/token. Caller must trigger pull_request opened, synchronize, reopened, labeled and closed. Only same-repository PRs are eligible; the default opt-in label is preview (empty string enables every eligible PR). Inputs: project-name (unique lowercase slug), working-directory, build-command, config, preview-label. Bun frozen installation is used. Supply a preview-only Wrangler config with no production routes, domains, triggers or bindings, workers_dev enabled, and a build command producing its entry point. Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; optional PREVIEW_BUILD_ENV is dotenv text and PREVIEW_RUNTIME_ENV is a JSON object of string secrets. Never use production credentials or enable on untrusted branches: PR code executes with preview credentials. Worker URLs are public unless separately protected. Closing a PR deletes its named worker; removing the label does not delete it. Enable workers.dev on the account once. Deployment and deletion require Workers Scripts edit permission. The workflow posts or updates a PR comment. Review build/runtime compatibility and Cloudflare quotas before use.
+#### 1. Configure Cloudflare once
+
+1. Sign in to [Cloudflare](https://dash.cloudflare.com/) using a dedicated preview-only account.
+2. Open **Workers & Pages** and register a workers.dev subdomain if necessary. Record the subdomain.
+3. Copy the **Account ID** from the account overview or Workers & Pages account details (not the Zone ID).
+4. Open [API Tokens](https://dash.cloudflare.com/profile/api-tokens) → Create Token → Create Custom Token.
+5. Name it `github-pr-previews`. Set **Account → Workers Scripts → Edit** (Write) and restrict Account Resources to the preview account.
+6. Create the token and save it securely. Never commit it or use a production account token. Additional resource permissions may be needed for app-specific bindings.
+
+See [API token documentation](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) and [workers.dev setup](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/).
+
+#### 2. Configure credentials for each consuming repository
+
+Navigate to Settings → Secrets and variables → Actions → New repository secret.
+
+| Secret | Required | Value |
+| --- | --- | --- |
+| CLOUDFLARE_API_TOKEN | Yes | Token from step 1 |
+| CLOUDFLARE_ACCOUNT_ID | Yes | Preview account ID |
+| PREVIEW_BUILD_ENV | App-dependent | Multiline dotenv content |
+| PREVIEW_RUNTIME_ENV | App-dependent | JSON object with string values |
+
+Alternatively use GitHub CLI:
+
+```bash
+gh auth login
+REPO=your-owner/your-repository
+gh secret set CLOUDFLARE_API_TOKEN --repo "$REPO"
+gh secret set CLOUDFLARE_ACCOUNT_ID --repo "$REPO"
+# Optional, from files stored securely outside the repository:
+gh secret set PREVIEW_BUILD_ENV --repo "$REPO" < /secure/path/preview-build.env
+gh secret set PREVIEW_RUNTIME_ENV --repo "$REPO" < /secure/path/preview-runtime.json
+gh secret list --repo "$REPO"
+```
+
+The first two commands prompt for values. Repeat for each repository; no Cloudflare GitHub App connection or per-Worker UI setup is necessary. Never include secret values in command arguments, logs or Git.
+
+Example build dotenv:
+
+```dotenv
+DATABASE_URL=postgresql://preview_user:REPLACE@preview-db.example.com/preview
+APP_SECRET=REPLACE_WITH_PREVIEW_SECRET
+```
+
+Example runtime JSON:
+
+```json
+{
+  "DATABASE_URL": "postgresql://preview_user:REPLACE@preview-db.example.com/preview",
+  "APP_SECRET": "REPLACE_WITH_PREVIEW_SECRET"
+}
+```
+
+Build dotenv is written to .env.production.local during build; runtime JSON is passed to Wrangler. Use separate preview credentials and synthetic data. Public client variables may be embedded in the bundle and must not contain secrets. Omit unused optional values if the app rejects empty strings.
+
+#### 3. Prepare the project
+
+Commit a preview-only Wrangler configuration, for example wrangler.preview.jsonc:
+
+```json
+{
+  "name": "preview-my-project",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true
+}
+```
+
+Adjust the entry point, assets and compatibility flags for your framework. For Next.js, install compatible OpenNext and Wrangler versions with Bun, commit the lockfile and configure OpenNext using the [Next.js guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/). Never include production routes, domains, triggers or bindings.
+
+#### 4. Add the caller workflow
+
+Create .github/workflows/cloudflare-preview.yml:
+
+```yaml
+name: Cloudflare preview
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, closed]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  preview:
+    uses: victory-sokolov/github-actions/.github/workflows/cloudflare-preview.yml@main
+    with:
+      project-name: my-project
+      working-directory: '.'
+      build-command: bun run build
+      config: wrangler.preview.jsonc
+      preview-label: preview
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PREVIEW_BUILD_ENV: ${{ secrets.PREVIEW_BUILD_ENV }}
+      PREVIEW_RUNTIME_ENV: ${{ secrets.PREVIEW_RUNTIME_ENV }}
+```
+
+Use a reviewed immutable commit SHA for reproducibility. The shared workflow must be merged before using main.
+
+| Input | Default | Description |
+| --- | --- | --- |
+| project-name | Required | Unique lowercase slug, max 41 characters |
+| working-directory | . | App and lockfile directory |
+| build-command | bun run build | Generates Worker entry point |
+| config | wrangler.jsonc | Relative to working directory |
+| preview-label | preview | Empty string enables all eligible PRs |
+
+#### 5. Test deployment and cleanup
+
+1. Enable GitHub Actions and allow the reusable workflow and its actions in repository policies.
+2. Create the label: `gh label create preview --repo "$REPO" --color 0E8A16` (skip if it exists).
+3. Open a trusted same-repository PR and run `gh pr edit PR_NUMBER --repo "$REPO" --add-label preview`.
+4. Inspect the Actions job and open the preview URL from the PR comment. The Worker name is preview-<project-name>-pr-<number>.
+5. Push another commit and confirm the same preview is updated.
+6. Close or merge the PR and confirm the Worker is deleted and the comment updated. Removing the label does not delete it.
+
+#### 6. Troubleshooting and security
+
+- 403: verify account ID, token expiry, account resource scope and Workers Scripts Edit.
+- Missing URL: enable workers.dev on the account and in the Wrangler config.
+- Build failure: check the frozen Bun lockfile and framework compatibility.
+- Runtime failure: verify secrets, database connectivity/TLS, migrations and app origin settings. Database provisioning, migrations and per-PR origins are not automated.
+- Missing comment: verify pull-requests write permission and Actions policies.
+- Fork and Dependabot PRs are not suitable for secret-backed deployment. Only use trusted same-repository branches. A label is not a security sandbox: PR code can access preview credentials. Do not execute untrusted code using pull_request_target.
+- Worker URLs are public unless protected separately; use synthetic data and separate preview credentials. Check free-tier quotas.
+- If cleanup fails, delete only the matching preview Worker manually after verifying the PR is closed.
