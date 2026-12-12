@@ -200,3 +200,7 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
   - Caches virtual environment
   - Installs dependencies
 - **Usage**: Call in workflow steps for Python projects using Poetry
+
+### Cloudflare PR previews
+
+Use `.github/workflows/cloudflare-preview.yml` with a dedicated preview-only Cloudflare account/token. Caller must trigger pull_request opened, synchronize, reopened, labeled and closed. Only same-repository PRs are eligible; the default opt-in label is preview (empty string enables every eligible PR). Inputs: project-name (unique lowercase slug), working-directory, build-command, config, preview-label. Bun frozen installation is used. Supply a preview-only Wrangler config with no production routes, domains, triggers or bindings, workers_dev enabled, and a build command producing its entry point. Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; optional PREVIEW_BUILD_ENV is dotenv text and PREVIEW_RUNTIME_ENV is a JSON object of string secrets. Never use production credentials or enable on untrusted branches: PR code executes with preview credentials. Worker URLs are public unless separately protected. Closing a PR deletes its named worker; removing the label does not delete it. Enable workers.dev on the account once. Deployment and deletion require Workers Scripts edit permission. The workflow posts or updates a PR comment. Review build/runtime compatibility and Cloudflare quotas before use.
