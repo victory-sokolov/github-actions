@@ -334,7 +334,7 @@ Use a reviewed immutable commit SHA for reproducibility. The shared workflow mus
 
 ### Fly.io PR previews
 
-The reusable `.github/workflows/fly-preview.yml` workflow deploys a trusted same-repository PR when labeled `preview`, updates it on new commits, and destroys the review app on close. It uses the official Fly review-app action and downloads missing deployment templates from the public dockerfiles repository at runtime. No Dockerfile or Fly TOML needs to be committed to a compatible application.
+The reusable `.github/workflows/fly-preview.yml` workflow deploys a trusted same-repository PR when labeled `preview`, updates it on new commits, and destroys the review app on close. It uses flyctl directly to support both PR and comment events and downloads missing deployment templates from the public dockerfiles repository at runtime. No Dockerfile or Fly TOML needs to be committed to a compatible application.
 
 1. Install flyctl, sign in with `fly auth login`, and create a dedicated preview organization. Review current billing and quotas.
 2. Use `fly tokens create org --help` to create a scoped organization token with an appropriate expiry (app-only tokens cannot create review apps).
@@ -348,9 +348,13 @@ name: Fly.io preview
 on:
     pull_request:
         types: [opened, reopened, synchronize, labeled, closed]
+    issue_comment:
+        types: [created]
 
 permissions:
     contents: read
+    issues: write
+    pull-requests: write
 
 jobs:
     preview:
@@ -362,7 +366,7 @@ jobs:
             FLY_PREVIEW_SECRETS: ${{ secrets.FLY_PREVIEW_SECRETS }}
 ```
 
-The caller requires pull_request events opened, reopened, synchronize, labeled and closed. The `org` input is required; `config` optionally overrides the configuration filename. Forks and Dependabot PRs are excluded. The deployment URL is exposed via the GitHub environment, not a custom comment. Removing the label does not delete the app; closing the PR triggers cleanup. Only label trusted branches; the label is not a security sandbox. Use isolated preview data, protect public preview URLs where necessary, and verify deployment and cleanup before broader rollout. Build-time secrets and dynamic auth origins are not automatically configured.
+The caller requires pull_request events opened, reopened, synchronize, labeled and closed, plus issue_comment created for the command. The `org` input is required; `config` optionally overrides the configuration filename. Forks and Dependabot PRs are excluded. The deployment URL is exposed via the GitHub environment. Comment-triggered runs also post a success URL or failure reply. Removing the label does not delete the app; closing the PR triggers cleanup. Only label trusted branches; the label is not a security sandbox. Use isolated preview data, protect public preview URLs where necessary, and verify deployment and cleanup before broader rollout. Build-time secrets and dynamic auth origins are not automatically configured.
 
 
 #### Central templates and overrides
@@ -388,3 +392,11 @@ with:
 ```
 
 Merge the dockerfiles template changes before enabling the new default workflow. Test with one trusted PR: verify build, deployment URL, auth/database behavior, redeployment and deletion on close. If downloads fail, check the selected revision and network access. Do not put build secrets in Docker build arguments; preview runtime secrets do not automatically become build-time variables.
+
+#### Request a preview with a PR comment
+
+After the caller workflow (including issue_comment trigger and write permissions) is merged to the application's default branch, comment exactly `@preview` on an open PR. The workflow verifies the commenter's repository permission (write, maintain or admin), requires a same-repository PR and excludes Dependabot. It reacts with 👀 once authorized, checks out the PR head SHA rather than the default branch, builds remotely with flyctl, and posts the HTTPS URL and deployment logs. Failed runs post a failure message with logs. Comments on issues, fork PRs, and unauthorized requests are ignored. Only trusted code should be deployed; a collaborator can execute code with preview credentials. No production secrets should be used.
+
+The existing preview label behavior remains unchanged. A comment without the label is a one-off deployment of the current commit; comment again to redeploy after pushing changes, or add the preview label for automatic updates. Closing the PR destroys its Fly app even if it has no label. The app name stays preview-<repository-id>-pr-<number>. The direct flyctl implementation uses the same application name as the prior action and honors the Fly TOML configuration. Runtime secrets retain the existing space-separated KEY=VALUE convention; use only values compatible with that format. The command does not provision databases or configure build-time secrets.
+
+Validation checklist: authorized command receives eyes and a URL, unauthorized and fork commands do not deploy, checkout matches PR head, repeat command redeploys the same app, failure posts logs, and closing an unlabeled PR deletes the app. Live deployment has not been tested.
