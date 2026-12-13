@@ -12,6 +12,10 @@ on:
         description: Wrangler configuration path relative to working-directory; leave empty for auto-discovery.
         type: string
         default: ''
+      site-url:
+        description: Optional canonical site origin exposed to Vite at build time.
+        type: string
+        default: ''
     secrets:
       CLOUDFLARE_API_TOKEN:
         required: true
@@ -41,6 +45,8 @@ jobs:
           node-version: '24'
       - run: bun install --frozen-lockfile
       - run: bun run build
+        env:
+          VITE_SITE_URL: ${{ inputs.site-url }}
       - name: Deploy Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
