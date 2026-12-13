@@ -214,7 +214,8 @@ jobs:
 
                   flyctl deploy --app "$FLY_APP" --config "$FLY_CONFIG" --remote-only --ha=false \
                       --build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL" \
-                      --build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+                      --build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+                      --build-arg "PREVIEW_CACHE_SCOPE=$FLY_APP"
                   echo "url=https://$FLY_APP.fly.dev" >> "$GITHUB_OUTPUT"
 
             - name: Destroy preview
