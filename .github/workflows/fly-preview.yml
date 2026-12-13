@@ -23,32 +23,98 @@ on:
 
 permissions:
     contents: read
+    issues: write
+    pull-requests: write
 
 jobs:
-    preview:
+    authorize:
         if: >-
-            github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name == github.repository &&
-            github.actor != 'dependabot[bot]' &&
-            (github.event.action == 'closed' ||
-             contains(github.event.pull_request.labels.*.name, 'preview'))
+            (github.event_name == 'issue_comment' &&
+             github.event.action == 'created' &&
+             github.event.issue.pull_request &&
+             github.event.comment.body == '@preview') ||
+            (github.event_name == 'pull_request' &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             github.actor != 'dependabot[bot]' &&
+             (github.event.action == 'closed' ||
+              contains(github.event.pull_request.labels.*.name, 'preview')))
         runs-on: ubuntu-latest
+        outputs:
+            allowed: ${{ steps.check.outputs.allowed }}
+            sha: ${{ steps.check.outputs.sha }}
+            number: ${{ steps.check.outputs.number }}
+            cleanup: ${{ steps.check.outputs.cleanup }}
+        steps:
+            - name: Verify PR and acknowledge command
+              id: check
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+              with:
+                  script: |
+                      const { owner, repo } = context.repo;
+                      const command = context.eventName === 'issue_comment';
+                      const number = command ? context.payload.issue.number : context.payload.pull_request.number;
+                      const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+                      if (pr.head.repo?.full_name !== `${owner}/${repo}` || pr.user.login === 'dependabot[bot]') return;
+                      const cleanup = !command && context.payload.action === 'closed';
+                      if (cleanup ? pr.state !== 'closed' : pr.state !== 'open') return;
 
+                      if (command) {
+                          const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                              owner, repo, username: context.payload.comment.user.login
+                          });
+                          if (!['admin', 'maintain', 'write'].includes(data.permission)) return;
+                          await github.rest.reactions.createForIssueComment({
+                              owner, repo, comment_id: context.payload.comment.id, content: 'eyes'
+                          });
+                      }
+
+                      core.setOutput('allowed', 'true');
+                      core.setOutput('sha', pr.head.sha);
+                      core.setOutput('number', String(number));
+                      core.setOutput('cleanup', String(cleanup));
+
+    preview:
+        needs: authorize
+        if: needs.authorize.outputs.allowed == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
         concurrency:
-            group: fly-preview-${{ github.repository_id }}-${{ github.event.pull_request.number }}
+            group: fly-preview-${{ github.repository_id }}-${{ needs.authorize.outputs.number }}
             cancel-in-progress: false
 
         environment:
-            name: preview-${{ github.event.pull_request.number }}
+            name: preview-${{ needs.authorize.outputs.number }}
             url: ${{ steps.deploy.outputs.url }}
 
+        env:
+            FLY_APP: preview-${{ github.repository_id }}-pr-${{ needs.authorize.outputs.number }}
+            PR_NUMBER: ${{ needs.authorize.outputs.number }}
+
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Recheck PR state
+              id: state
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+              env:
+                  CLEANUP: ${{ needs.authorize.outputs.cleanup }}
+                  EXPECTED_SHA: ${{ needs.authorize.outputs.sha }}
               with:
+                  script: |
+                      const { data: pr } = await github.rest.pulls.get({
+                          ...context.repo, pull_number: Number(process.env.PR_NUMBER)
+                      });
+                      const cleanup = process.env.CLEANUP === 'true';
+                      if (cleanup ? pr.state !== 'closed' : pr.state !== 'open' || pr.head.sha !== process.env.EXPECTED_SHA) {
+                          core.setFailed('PR state or revision changed; request a fresh preview.');
+                      }
+
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              if: needs.authorize.outputs.cleanup != 'true'
+              with:
+                  ref: ${{ needs.authorize.outputs.sha }}
                   persist-credentials: false
 
             - name: Prepare deployment templates
-              if: inputs.use-templates && github.event.action != 'closed'
+              if: inputs.use-templates && needs.authorize.outputs.cleanup != 'true'
               env:
                   TEMPLATES_REF: ${{ inputs.templates-ref }}
                   FLY_CONFIG: ${{ inputs.config }}
@@ -90,14 +156,57 @@ jobs:
                       echo "Using project override: Dockerfile.preview.dockerignore"
                   fi
 
-            - name: Review app
+            - uses: superfly/flyctl-actions/setup-flyctl@master
+
+            - name: Deploy preview
               id: deploy
-              uses: superfly/fly-pr-review-apps@5d9f067254bebd0aaa77d908d6337b63f4d4f019 # 1.6.0
+              if: needs.authorize.outputs.cleanup != 'true'
               env:
                   FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_ORG: ${{ inputs.org }}
+                  FLY_CONFIG: ${{ inputs.config }}
+                  PREVIEW_SECRETS: ${{ secrets.FLY_PREVIEW_SECRETS }}
+              run: |
+                  set -euo pipefail
+
+                  apps=$(flyctl apps list --org "$FLY_ORG" --json)
+                  if ! jq -e --arg app "$FLY_APP" 'any(.[]; .Name == $app or .name == $app)' <<< "$apps" >/dev/null; then
+                      flyctl apps create "$FLY_APP" --org "$FLY_ORG"
+                  fi
+
+                  if [[ -n "$PREVIEW_SECRETS" ]]; then
+                      printf '%s\n' "$PREVIEW_SECRETS" | tr ' ' '\n' | flyctl secrets import --app "$FLY_APP" --stage
+                  fi
+
+                  flyctl deploy --app "$FLY_APP" --config "$FLY_CONFIG" --remote-only --ha=false
+                  echo "url=https://$FLY_APP.fly.dev" >> "$GITHUB_OUTPUT"
+
+            - name: Destroy preview
+              if: needs.authorize.outputs.cleanup == 'true'
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_ORG: ${{ inputs.org }}
+              run: |
+                  set -euo pipefail
+                  apps=$(flyctl apps list --org "$FLY_ORG" --json)
+                  if jq -e --arg app "$FLY_APP" 'any(.[]; .Name == $app or .name == $app)' <<< "$apps" >/dev/null; then
+                      flyctl apps destroy "$FLY_APP" --yes
+                  fi
+
+            - name: Reply with preview result
+              if: always() && github.event_name == 'issue_comment'
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+              env:
+                  URL: ${{ steps.deploy.outputs.url }}
+                  RESULT: ${{ steps.deploy.outcome }}
+                  SHA: ${{ needs.authorize.outputs.sha }}
               with:
-                  name: preview-${{ github.repository_id }}-pr-${{ github.event.pull_request.number }}
-                  org: ${{ inputs.org }}
-                  config: ${{ inputs.config }}
-                  ha: 'false'
-                  secrets: ${{ secrets.FLY_PREVIEW_SECRETS }}
+                  script: |
+                      const success = process.env.RESULT === 'success' && process.env.URL;
+                      const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+                      const body = success
+                          ? `✅ Preview ready: ${process.env.URL}\n\nCommit: \`${process.env.SHA.slice(0, 7)}\` · [Deployment logs](${run})`
+                          : `❌ Preview deployment failed or was superseded. [View logs](${run}) and retry with @preview.`;
+                      await github.rest.issues.createComment({
+                          ...context.repo, issue_number: Number(process.env.PR_NUMBER), body
+                      });
