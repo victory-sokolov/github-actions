@@ -15,16 +15,11 @@ on:
             use-templates:
                 type: boolean
                 default: true
-            dotenvx-local:
-                type: boolean
-                default: false
         secrets:
             DOTENV_PRIVATE_KEY_LOCAL:
-                required: false
+                required: true
             FLY_API_TOKEN:
                 required: true
-            FLY_PREVIEW_SECRETS:
-                required: false
 
 permissions:
     contents: read
@@ -162,7 +157,7 @@ jobs:
                   fi
 
             - name: Validate encrypted local environment
-              if: inputs.dotenvx-local && needs.authorize.outputs.cleanup != 'true'
+              if: needs.authorize.outputs.cleanup != 'true'
               env:
                   HAS_KEY: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL != '' }}
               run: |
@@ -205,8 +200,7 @@ jobs:
                   FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
                   FLY_ORG: ${{ inputs.org }}
                   FLY_CONFIG: ${{ inputs.config }}
-                  PREVIEW_SECRETS: ${{ secrets.FLY_PREVIEW_SECRETS }}
-                  DOTENV_LOCAL: ${{ inputs.dotenvx-local }}
+
                   DOTENV_PRIVATE_KEY_LOCAL: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL }}
               run: |
                   set -euo pipefail
@@ -216,18 +210,11 @@ jobs:
                       flyctl apps create "$FLY_APP" --org "$FLY_ORG"
                   fi
 
-                  if [[ -n "$PREVIEW_SECRETS" ]]; then
-                      printf '%s\n' "$PREVIEW_SECRETS" | tr ' ' '\n' | flyctl secrets import --app "$FLY_APP" --stage
-                  fi
+                  printf 'DOTENV_PRIVATE_KEY_LOCAL=%s\n' "$DOTENV_PRIVATE_KEY_LOCAL" | flyctl secrets import --app "$FLY_APP" --stage
 
-                  build_options=()
-                  if [[ "$DOTENV_LOCAL" == true ]]; then
-                      printf 'DOTENV_PRIVATE_KEY_LOCAL=%s\n' "$DOTENV_PRIVATE_KEY_LOCAL" | flyctl secrets import --app "$FLY_APP" --stage
-                      build_options+=(--build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL")
-                      build_options+=(--build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
-                  fi
-
-                  flyctl deploy --app "$FLY_APP" --config "$FLY_CONFIG" --remote-only --ha=false "${build_options[@]}"
+                  flyctl deploy --app "$FLY_APP" --config "$FLY_CONFIG" --remote-only --ha=false \
+                      --build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL" \
+                      --build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
                   echo "url=https://$FLY_APP.fly.dev" >> "$GITHUB_OUTPUT"
 
             - name: Destroy preview
