@@ -9,6 +9,12 @@ on:
             config:
                 type: string
                 default: fly.preview.toml
+            templates-ref:
+                type: string
+                default: main
+            use-templates:
+                type: boolean
+                default: true
         secrets:
             FLY_API_TOKEN:
                 required: true
@@ -40,6 +46,49 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+
+            - name: Prepare deployment templates
+              if: inputs.use-templates && github.event.action != 'closed'
+              env:
+                  TEMPLATES_REF: ${{ inputs.templates-ref }}
+                  FLY_CONFIG: ${{ inputs.config }}
+              run: |
+                  set -euo pipefail
+
+                  [[ "$TEMPLATES_REF" =~ ^[a-zA-Z0-9._/-]+$ ]]
+                  [[ "$FLY_CONFIG" =~ ^[a-zA-Z0-9_-]+[a-zA-Z0-9_.-]*\.toml$ ]]
+
+                  base="https://raw.githubusercontent.com/victory-sokolov/dockerfiles/$TEMPLATES_REF/node/fly-preview"
+
+                  fetch_missing() {
+                      local source="$1" target="$2"
+                      if [[ -L "$target" ]]; then
+                          echo "Refusing symlink: $target" >&2
+                          exit 1
+                      fi
+                      if [[ -f "$target" ]]; then
+                          echo "Using project override: $target"
+                          return
+                      fi
+                      curl --fail --silent --show-error --location --retry 3 "$base/$source" -o "$target"
+                  }
+
+                  fetch_missing Dockerfile Dockerfile.preview
+                  fetch_missing fly.toml "$FLY_CONFIG"
+                  # Dockerfile-specific ignore files take precedence over .dockerignore.
+                  if [[ ! -e Dockerfile.preview.dockerignore && ! -L Dockerfile.preview.dockerignore ]]; then
+                      fetch_missing dockerignore.example Dockerfile.preview.dockerignore
+                      if [[ -f .dockerignore ]]; then
+                          printf '\n# Project exclusions\n' >> Dockerfile.preview.dockerignore
+                          cat .dockerignore >> Dockerfile.preview.dockerignore
+                          printf '\n# Mandatory preview credential exclusions\n**/.env*\n**/.npmrc\n**/*.pem\n**/*.key\n' >> Dockerfile.preview.dockerignore
+                      fi
+                  elif [[ -L Dockerfile.preview.dockerignore || ! -f Dockerfile.preview.dockerignore ]]; then
+                      echo "Invalid preview ignore file" >&2
+                      exit 1
+                  else
+                      echo "Using project override: Dockerfile.preview.dockerignore"
+                  fi
 
             - name: Review app
               id: deploy

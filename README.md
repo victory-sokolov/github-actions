@@ -334,12 +334,12 @@ Use a reviewed immutable commit SHA for reproducibility. The shared workflow mus
 
 ### Fly.io PR previews
 
-The reusable `.github/workflows/fly-preview.yml` workflow deploys a trusted same-repository PR when labeled `preview`, updates it on new commits, and destroys the review app on close. It uses the official Fly review-app action; deployment settings live in the consuming application's Fly TOML file.
+The reusable `.github/workflows/fly-preview.yml` workflow deploys a trusted same-repository PR when labeled `preview`, updates it on new commits, and destroys the review app on close. It uses the official Fly review-app action and downloads missing deployment templates from the public dockerfiles repository at runtime. No Dockerfile or Fly TOML needs to be committed to a compatible application.
 
 1. Install flyctl, sign in with `fly auth login`, and create a dedicated preview organization. Review current billing and quotas.
 2. Use `fly tokens create org --help` to create a scoped organization token with an appropriate expiry (app-only tokens cannot create review apps).
 3. Set repository secret `FLY_API_TOKEN` and variable `FLY_PREVIEW_ORG` to the organization slug. Optional secret `FLY_PREVIEW_SECRETS` holds preview-only runtime values in the upstream action's space-separated KEY=VALUE format; verify escaping for complex values. Never share production credentials.
-4. Add a Fly configuration file (default `fly.preview.toml`) and compatible Dockerfile. See the [Bun Dockerfile and configuration templates](https://github.com/victory-sokolov/dockerfiles/tree/main/node/fly-preview).
+4. Ensure the application root has package.json, a Bun lockfile, build and start scripts, and a server listening on 0.0.0.0:3000. The [central Bun Dockerfile and configuration templates](https://github.com/victory-sokolov/dockerfiles/tree/main/node/fly-preview) must be available at the selected revision. No manual copying is needed.
 5. Create `.github/workflows/fly-preview.yml` in the consuming repository:
 
 ```yaml
@@ -363,3 +363,28 @@ jobs:
 ```
 
 The caller requires pull_request events opened, reopened, synchronize, labeled and closed. The `org` input is required; `config` optionally overrides the configuration filename. Forks and Dependabot PRs are excluded. The deployment URL is exposed via the GitHub environment, not a custom comment. Removing the label does not delete the app; closing the PR triggers cleanup. Only label trusted branches; the label is not a security sandbox. Use isolated preview data, protect public preview URLs where necessary, and verify deployment and cleanup before broader rollout. Build-time secrets and dynamic auth origins are not automatically configured.
+
+
+#### Central templates and overrides
+
+| Input | Default | Description |
+| --- | --- | --- |
+| org | Required | Fly preview organization slug |
+| config | fly.preview.toml | Fly configuration filename at repository root when templates are enabled |
+| templates-ref | main | Git revision in victory-sokolov/dockerfiles; prefer a reviewed full commit SHA for reproducibility |
+| use-templates | true | Download missing templates; false uses only project-owned files |
+
+On deploy/update, the workflow retrieves Dockerfile, fly.toml and dockerignore.example from node/fly-preview at the selected revision. It writes them as Dockerfile.preview, the selected config filename, and Dockerfile.preview.dockerignore on the runner only. Nothing is committed to the application. Existing regular files at these paths are preserved. When generating the preview ignore file, the workflow appends existing .dockerignore rules and reapplies common credential exclusions. A project-owned Dockerfile.preview.dockerignore is a complete override; audit its contents. The preparation step skips closed PR events so cleanup does not depend on the template server.
+
+For a custom port, region, memory or build/start script, commit only fly.preview.toml with your chosen settings and the default Dockerfile.preview path. For a completely custom Dockerfile and config, set use-templates to false. If a custom config references a different Dockerfile, ensure its ignore rules are correct. Central defaults assume a Bun project at the repository root, not an arbitrary monorepo. The Dockerfile uses Node 24 and latest Bun; floating image tags and main can change over time.
+
+Example override in the caller's with block:
+
+```yaml
+with:
+    org: ${{ vars.FLY_PREVIEW_ORG }}
+    templates-ref: YOUR_REVIEWED_COMMIT_SHA
+    config: fly.preview.toml
+```
+
+Merge the dockerfiles template changes before enabling the new default workflow. Test with one trusted PR: verify build, deployment URL, auth/database behavior, redeployment and deletion on close. If downloads fail, check the selected revision and network access. Do not put build secrets in Docker build arguments; preview runtime secrets do not automatically become build-time variables.
