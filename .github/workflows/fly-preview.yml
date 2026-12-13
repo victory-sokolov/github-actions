@@ -15,7 +15,12 @@ on:
             use-templates:
                 type: boolean
                 default: true
+            dotenvx-local:
+                type: boolean
+                default: false
         secrets:
+            DOTENV_PRIVATE_KEY_LOCAL:
+                required: false
             FLY_API_TOKEN:
                 required: true
             FLY_PREVIEW_SECRETS:
@@ -156,6 +161,41 @@ jobs:
                       echo "Using project override: Dockerfile.preview.dockerignore"
                   fi
 
+            - name: Validate encrypted local environment
+              if: inputs.dotenvx-local && needs.authorize.outputs.cleanup != 'true'
+              env:
+                  HAS_KEY: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL != '' }}
+              run: |
+                  set -euo pipefail
+
+                  [[ "$HAS_KEY" == true ]] || { echo "Missing DOTENV_PRIVATE_KEY_LOCAL"; exit 1; }
+                  [[ -f .env.local && ! -L .env.local ]] || { echo "Missing regular .env.local"; exit 1; }
+                  [[ -f Dockerfile.preview.dockerignore && ! -L Dockerfile.preview.dockerignore ]] || { echo "Missing preview ignore file"; exit 1; }
+
+                  # Fail closed: allow only comments, blank lines, a dotenvx public
+                  # key and encrypted single-line assignments. Never print values.
+                  python3 - <<'PY'
+                  import re
+                  from pathlib import Path
+
+                  public_key = False
+                  encrypted = False
+                  for line in Path(".env.local").read_text().splitlines():
+                      line = line.strip()
+                      if not line or line.startswith("#"):
+                          continue
+                      if re.fullmatch(r'DOTENV_PUBLIC_KEY_LOCAL=["\']?[0-9a-fA-F]+["\']?', line):
+                          public_key = True
+                      elif re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*=(?:"encrypted:[^"\s]+"|\'encrypted:[^\'\s]+\'|encrypted:[^\s]+)', line):
+                          encrypted = True
+                      else:
+                          raise SystemExit(".env.local must contain only encrypted assignments and its public key")
+                  if not public_key or not encrypted:
+                      raise SystemExit("Missing dotenvx public key or encrypted values")
+                  PY
+
+                  printf '\n# Validated encrypted local environment\n!/.env.local\n**/.env.keys\n' >> Dockerfile.preview.dockerignore
+
             - uses: superfly/flyctl-actions/setup-flyctl@master
 
             - name: Deploy preview
@@ -166,6 +206,8 @@ jobs:
                   FLY_ORG: ${{ inputs.org }}
                   FLY_CONFIG: ${{ inputs.config }}
                   PREVIEW_SECRETS: ${{ secrets.FLY_PREVIEW_SECRETS }}
+                  DOTENV_LOCAL: ${{ inputs.dotenvx-local }}
+                  DOTENV_PRIVATE_KEY_LOCAL: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL }}
               run: |
                   set -euo pipefail
 
@@ -178,7 +220,14 @@ jobs:
                       printf '%s\n' "$PREVIEW_SECRETS" | tr ' ' '\n' | flyctl secrets import --app "$FLY_APP" --stage
                   fi
 
-                  flyctl deploy --app "$FLY_APP" --config "$FLY_CONFIG" --remote-only --ha=false
+                  build_options=()
+                  if [[ "$DOTENV_LOCAL" == true ]]; then
+                      printf 'DOTENV_PRIVATE_KEY_LOCAL=%s\n' "$DOTENV_PRIVATE_KEY_LOCAL" | flyctl secrets import --app "$FLY_APP" --stage
+                      build_options+=(--build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL")
+                      build_options+=(--build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+                  fi
+
+                  flyctl deploy --app "$FLY_APP" --config "$FLY_CONFIG" --remote-only --ha=false "${build_options[@]}"
                   echo "url=https://$FLY_APP.fly.dev" >> "$GITHUB_OUTPUT"
 
             - name: Destroy preview
