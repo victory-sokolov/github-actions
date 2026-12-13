@@ -526,3 +526,8 @@ The Node.js CI workflow uploads two types of artifacts:
 ### Auto-merge Dependabot PR
 - Pull request events from Dependabot
 - Manual workflow dispatch (if configured)
+
+
+### Cloudflare Workers production deployment
+
+Use `cloudflare-workers-deploy.yml` for Bun applications targeting Workers (not Pages). It installs frozen dependencies, builds, then deploys with Wrangler 4. The caller must trigger on pushes to `main` or manual dispatch on `main`, supply `project-name`, and explicitly pass `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`. Optionally set `working-directory` and `config` (relative to that directory); omit `config` for framework-generated Wrangler config discovery. Production deployments are serialized per repository and Worker. PR previews remain a separate workflow.
