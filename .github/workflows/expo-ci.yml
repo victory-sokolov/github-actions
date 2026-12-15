@@ -12,21 +12,6 @@ on:
             bun_version:
                 type: string
                 default: '1.3.14'
-            doctor_script:
-                type: string
-                default: doctor
-            typecheck_script:
-                type: string
-                default: typecheck
-            lint_script:
-                type: string
-                default: lint
-            test_script:
-                type: string
-                default: test
-            format_script:
-                type: string
-                default: ''
             build_type:
                 description: Deprecated; use expo-release.yml for builds
                 type: string
@@ -63,27 +48,16 @@ jobs:
               run: bun install --frozen-lockfile
             - name: Expo Doctor
               working-directory: ${{ inputs.app_directory }}
-              env:
-                  SCRIPT: ${{ inputs.doctor_script }}
-              run: bun run "$SCRIPT"
+              run: bun run doctor
             - name: Type check
               working-directory: ${{ inputs.app_directory }}
-              env:
-                  SCRIPT: ${{ inputs.typecheck_script }}
-              run: bun run "$SCRIPT"
+              run: bun run typecheck
             - name: Format check
-              if: inputs.format_script != ''
               working-directory: ${{ inputs.app_directory }}
-              env:
-                  SCRIPT: ${{ inputs.format_script }}
-              run: bun run "$SCRIPT"
+              run: bun run format:check
             - name: Lint
               working-directory: ${{ inputs.app_directory }}
-              env:
-                  SCRIPT: ${{ inputs.lint_script }}
-              run: bun run "$SCRIPT"
+              run: bun run lint
             - name: Unit tests
               working-directory: ${{ inputs.app_directory }}
-              env:
-                  SCRIPT: ${{ inputs.test_script }}
-              run: bun run "$SCRIPT"
+              run: bun run test
