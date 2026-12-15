@@ -550,7 +550,9 @@ The old `build_type` input is retained solely to fail clearly for legacy build
 requests. Migrate cloud/local build callers to the release workflow or run local
 EAS builds separately; validation never needs Expo credentials.
 
-For release callers, use a workflow_dispatch trigger, pass the selected operation
+Release callers must also expose a `release:check` package.json script for
+application-specific configuration validation. For release callers, use a
+workflow_dispatch trigger, pass the selected operation
 (build/update), profile (preview, preview:device, production), platform and
 submit flag. Only the repository's default branch may release. Production also
 requires the exact confirmation RELEASE. Optional `run_smoke: true` and
