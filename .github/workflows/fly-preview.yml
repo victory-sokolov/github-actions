@@ -212,7 +212,12 @@ jobs:
 
                   printf 'DOTENV_PRIVATE_KEY_LOCAL=%s\n' "$DOTENV_PRIVATE_KEY_LOCAL" | flyctl secrets import --app "$FLY_APP" --stage
 
+                  preview_origin="https://$FLY_APP.fly.dev"
                   flyctl deploy --app "$FLY_APP" --config "$FLY_CONFIG" --remote-only --ha=false \
+                      --build-arg "PREVIEW_ORIGIN=$preview_origin" \
+                      --env "BETTER_AUTH_URL=$preview_origin" \
+                      --env "NEXT_PUBLIC_BETTER_AUTH_URL=$preview_origin" \
+                      --env "NEXT_PUBLIC_APP_URL=$preview_origin" \
                       --build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL" \
                       --build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
                       --build-arg "PREVIEW_CACHE_SCOPE=$FLY_APP"
