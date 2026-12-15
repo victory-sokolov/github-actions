@@ -24,6 +24,7 @@ permissions:
     contents: read
 
 jobs:
+
     validate:
         runs-on: ubuntu-latest
         timeout-minutes: 30
@@ -31,33 +32,42 @@ jobs:
             CI: 'true'
             BUILD_TYPE: ${{ inputs.build_type }}
         steps:
+
             - name: Reject legacy build requests
               run: |
                   if [[ "$BUILD_TYPE" != validate ]]; then
                       echo "::error::Use the reusable expo-release.yml workflow for builds."
                       exit 1
                   fi
+
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+
             - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
                   bun-version: ${{ inputs.bun_version }}
+
             - name: Install dependencies
               working-directory: ${{ inputs.install_directory }}
               run: bun install --frozen-lockfile
+
             - name: Expo Doctor
               working-directory: ${{ inputs.app_directory }}
               run: bun run doctor
+
             - name: Type check
               working-directory: ${{ inputs.app_directory }}
               run: bun run typecheck
+
             - name: Format check
               working-directory: ${{ inputs.app_directory }}
               run: bun run format:check
+
             - name: Lint
               working-directory: ${{ inputs.app_directory }}
               run: bun run lint
+
             - name: Unit tests
               working-directory: ${{ inputs.app_directory }}
               run: bun run test
