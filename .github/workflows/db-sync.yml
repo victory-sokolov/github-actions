@@ -10,6 +10,9 @@ on:
       - 'apps/server/src/db/schema.ts'
       - 'apps/server/package.json'
 
+permissions:
+  contents: read
+
 jobs:
   migrate-and-seed:
     runs-on: ubuntu-latest

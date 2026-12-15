@@ -54,6 +54,9 @@ on:
             - '**/Cargo.toml'
             - '**/Cargo.lock'
 
+permissions:
+    contents: read
+
 env:
     CARGO_TERM_COLOR: always
     RUSTFLAGS: '-Dwarnings'

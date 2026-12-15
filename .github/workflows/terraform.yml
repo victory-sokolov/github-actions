@@ -82,6 +82,10 @@ jobs:
     name: Trivy Security Scan
     needs: terraform-quality
     if: ${{ !inputs.skip_trivy }}
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     uses: ./.github/workflows/trivy-scan.yml
     with:
       scan-type: 'config'

@@ -20,6 +20,9 @@ on:
       - 'package.json'
       - '.lhci/**'
 
+permissions:
+  contents: read
+
 env:
   DOTENV_PRIVATE_KEY: ${{ secrets.DOTENV_PRIVATE_KEY }}
 
