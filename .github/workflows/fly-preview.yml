@@ -6,6 +6,9 @@ on:
             org:
                 type: string
                 required: true
+            postgres-app:
+                type: string
+                default: ''
             config:
                 type: string
                 default: fly.preview.toml
@@ -79,7 +82,7 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 30
         concurrency:
-            group: fly-preview-${{ github.repository_id }}-${{ needs.authorize.outputs.number }}
+            group: fly-preview-${{ github.repository_id }}-${{ inputs.postgres-app != '' && 'shared-db' || needs.authorize.outputs.number }}
             cancel-in-progress: false
 
         environment:
@@ -200,7 +203,8 @@ jobs:
                   FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
                   FLY_ORG: ${{ inputs.org }}
                   FLY_CONFIG: ${{ inputs.config }}
-
+                  POSTGRES_APP: ${{ inputs.postgres-app }}
+                  REPOSITORY_ID: ${{ github.repository_id }}
                   DOTENV_PRIVATE_KEY_LOCAL: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL }}
               run: |
                   set -euo pipefail
@@ -212,6 +216,22 @@ jobs:
 
                   printf 'DOTENV_PRIVATE_KEY_LOCAL=%s\n' "$DOTENV_PRIVATE_KEY_LOCAL" | flyctl secrets import --app "$FLY_APP" --stage
 
+                  database_args=()
+                  if [[ -n "$POSTGRES_APP" ]]; then
+                      [[ "$POSTGRES_APP" =~ ^[a-z][a-z0-9-]+$ && "$POSTGRES_APP" == *preview* ]]
+                      [[ "$REPOSITORY_ID" =~ ^[0-9]{1,20}$ ]]
+                      # Never stream provisioning stdout: it contains the role password.
+                      result=$(flyctl ssh console --app "$POSTGRES_APP" -C "/usr/local/bin/create-preview-database $REPOSITORY_ID")
+                      password=$(printf '%s\n' "$result" | tr -d '\r' | sed -n 's/^PREVIEW_DB_PASSWORD=\([a-f0-9]\{64\}\)$/\1/p')
+                      [[ "$password" =~ ^[a-f0-9]{64}$ ]] || { echo "Database provisioning did not return a valid credential"; exit 1; }
+                      echo "::add-mask::$password"
+                      database="preview_$REPOSITORY_ID"
+                      database_url="postgresql://$database:$password@$POSTGRES_APP.internal:5432/$database"
+                      echo "::add-mask::$database_url"
+                      printf 'DATABASE_URL=%s\n' "$database_url" | flyctl secrets import --app "$FLY_APP" --stage
+                      database_args+=(--build-secret "DATABASE_URL=$database_url")
+                  fi
+
                   preview_origin="https://$FLY_APP.fly.dev"
                   flyctl deploy --app "$FLY_APP" --config "$FLY_CONFIG" --remote-only --ha=false \
                       --build-arg "PREVIEW_ORIGIN=$preview_origin" \
@@ -220,7 +240,7 @@ jobs:
                       --env "NEXT_PUBLIC_APP_URL=$preview_origin" \
                       --build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL" \
                       --build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-                      --build-arg "PREVIEW_CACHE_SCOPE=$FLY_APP"
+                      --build-arg "PREVIEW_CACHE_SCOPE=$FLY_APP" "${database_args[@]}"
                   echo "url=https://$FLY_APP.fly.dev" >> "$GITHUB_OUTPUT"
 
             - name: Destroy preview
