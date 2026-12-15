@@ -37,6 +37,16 @@ on:
                 description: Optional application-specific release validation script
                 type: string
                 default: ''
+            run_smoke:
+                description: Require Android Maestro smoke test before release
+                type: boolean
+                default: false
+            app_id:
+                type: string
+                default: ''
+            flows_directory:
+                type: string
+                default: .maestro/smoke
             format_script:
                 type: string
                 default: ''
@@ -97,8 +107,24 @@ jobs:
             format_script: ${{ inputs.format_script }}
             test_script: ${{ inputs.test_script }}
 
+    smoke:
+        needs: guard
+        if: inputs.run_smoke
+        uses: ./.github/workflows/expo-maestro.yml
+        with:
+            app_directory: ${{ inputs.app_directory }}
+            install_directory: ${{ inputs.install_directory }}
+            bun_version: ${{ inputs.bun_version }}
+            app_id: ${{ inputs.app_id }}
+            flows_directory: ${{ inputs.flows_directory }}
+
     release:
-        needs: [guard, validate]
+        needs: [guard, validate, smoke]
+        if: >-
+            !cancelled() &&
+            needs.guard.result == 'success' &&
+            needs.validate.result == 'success' &&
+            (needs.smoke.result == 'success' || (!inputs.run_smoke && needs.smoke.result == 'skipped'))
         runs-on: ubuntu-latest
         timeout-minutes: 120
         environment: ${{ needs.guard.outputs.environment }}
