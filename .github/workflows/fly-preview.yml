@@ -6,6 +6,9 @@ on:
             org:
                 type: string
                 required: true
+            app-name:
+                type: string
+                default: ''
             postgres-app:
                 type: string
                 default: ''
@@ -78,22 +81,32 @@ jobs:
 
     preview:
         needs: authorize
-        if: needs.authorize.outputs.allowed == 'true'
+        if: needs.authorize.outputs.allowed == 'true' && (inputs.app-name == '' || needs.authorize.outputs.cleanup != 'true')
         runs-on: ubuntu-latest
         timeout-minutes: 30
         concurrency:
-            group: fly-preview-${{ github.repository_id }}-${{ inputs.postgres-app != '' && 'shared-db' || needs.authorize.outputs.number }}
+            group: fly-preview-${{ github.repository_id }}-${{ (inputs.postgres-app != '' || inputs.app-name != '') && 'shared-preview' || needs.authorize.outputs.number }}
             cancel-in-progress: false
 
         environment:
-            name: preview-${{ needs.authorize.outputs.number }}
+            name: ${{ inputs.app-name != '' && 'preview' || format('preview-{0}', needs.authorize.outputs.number) }}
             url: ${{ steps.deploy.outputs.url }}
 
         env:
-            FLY_APP: preview-${{ github.repository_id }}-pr-${{ needs.authorize.outputs.number }}
+            FLY_APP: ${{ inputs.app-name || format('preview-{0}-pr-{1}', github.repository_id, needs.authorize.outputs.number) }}
             PR_NUMBER: ${{ needs.authorize.outputs.number }}
 
         steps:
+            - name: Validate preview application name
+              env:
+                  FIXED_APP: ${{ inputs.app-name }}
+                  POSTGRES_APP: ${{ inputs.postgres-app }}
+              run: |
+                  set -euo pipefail
+                  if [[ -n "$FIXED_APP" ]]; then
+                      [[ "$FIXED_APP" =~ ^[a-z][a-z0-9-]*-preview$ && ${#FIXED_APP} -le 63 && "$FIXED_APP" != "$POSTGRES_APP" ]] || { echo "Fixed app name must end in -preview and differ from the database app" >&2; exit 1; }
+                  fi
+
             - name: Recheck PR state
               id: state
               uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -205,6 +218,7 @@ jobs:
                   FLY_CONFIG: ${{ inputs.config }}
                   POSTGRES_APP: ${{ inputs.postgres-app }}
                   REPOSITORY_ID: ${{ github.repository_id }}
+                  EXPECTED_SHA: ${{ needs.authorize.outputs.sha }}
                   DOTENV_PRIVATE_KEY_LOCAL: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL }}
               run: |
                   set -euo pipefail
@@ -238,13 +252,15 @@ jobs:
                       --env "BETTER_AUTH_URL=$preview_origin" \
                       --env "NEXT_PUBLIC_BETTER_AUTH_URL=$preview_origin" \
                       --env "NEXT_PUBLIC_APP_URL=$preview_origin" \
+                      --env "PREVIEW_PR_NUMBER=$PR_NUMBER" \
+                      --env "PREVIEW_COMMIT_SHA=$EXPECTED_SHA" \
                       --build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL" \
                       --build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
                       --build-arg "PREVIEW_CACHE_SCOPE=$FLY_APP" "${database_args[@]}"
                   echo "url=https://$FLY_APP.fly.dev" >> "$GITHUB_OUTPUT"
 
             - name: Destroy preview
-              if: needs.authorize.outputs.cleanup == 'true'
+              if: needs.authorize.outputs.cleanup == 'true' && inputs.app-name == ''
               env:
                   FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
                   FLY_ORG: ${{ inputs.org }}
@@ -262,6 +278,7 @@ jobs:
                   URL: ${{ steps.deploy.outputs.url }}
                   RESULT: ${{ steps.deploy.outcome }}
                   SHA: ${{ needs.authorize.outputs.sha }}
+                  FIXED_APP: ${{ inputs.app-name }}
               with:
                   script: |
                       const success = process.env.RESULT === 'success' && process.env.URL;
@@ -269,6 +286,9 @@ jobs:
                       const body = success
                           ? `✅ Preview ready: ${process.env.URL}\n\nCommit: \`${process.env.SHA.slice(0, 7)}\` · [Deployment logs](${run})`
                           : `❌ Preview deployment failed or was superseded. [View logs](${run}) and retry with @preview.`;
+                      const note = success && process.env.FIXED_APP
+                          ? '\n\nShared preview URL: subsequent @preview deployments replace this revision. Check the repository preview environment for the current deployment.'
+                          : '';
                       await github.rest.issues.createComment({
-                          ...context.repo, issue_number: Number(process.env.PR_NUMBER), body
+                          ...context.repo, issue_number: Number(process.env.PR_NUMBER), body: body + note
                       });
