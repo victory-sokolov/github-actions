@@ -1,0 +1,205 @@
+name: Expo release
+
+on:
+    workflow_call:
+        inputs:
+            app_directory:
+                type: string
+                default: .
+            install_directory:
+                type: string
+                default: .
+            bun_version:
+                type: string
+                default: '1.3.14'
+            eas_version:
+                type: string
+                default: '24.12.1'
+            operation:
+                description: build or update
+                type: string
+                default: build
+            profile:
+                description: preview, preview:device, or production
+                type: string
+                default: preview
+            platform:
+                type: string
+                default: android
+            submit:
+                type: boolean
+                default: false
+            confirmation:
+                description: Type RELEASE for production
+                type: string
+                default: ''
+            run_smoke:
+                description: Require Android Maestro smoke test before release
+                type: boolean
+                default: false
+            app_id:
+                type: string
+                default: ''
+            flows_directory:
+                type: string
+                default: .maestro/smoke
+        secrets:
+            EXPO_TOKEN:
+                required: false
+
+permissions:
+    contents: read
+
+jobs:
+
+    guard:
+        runs-on: ubuntu-latest
+        outputs:
+            environment: ${{ steps.guard.outputs.environment }}
+        steps:
+
+            - name: Validate release request
+              id: guard
+              env:
+                  EVENT: ${{ github.event_name }}
+                  REF: ${{ github.ref }}
+                  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+                  PROFILE: ${{ inputs.profile }}
+                  OPERATION: ${{ inputs.operation }}
+                  PLATFORM: ${{ inputs.platform }}
+                  SUBMIT: ${{ inputs.submit }}
+                  CONFIRMATION: ${{ inputs.confirmation }}
+              run: |
+                  set -euo pipefail
+                  [[ "$EVENT" == workflow_dispatch && "$REF" == "refs/heads/$DEFAULT_BRANCH" ]] || { echo "::error::Release requires manual dispatch from the default branch"; exit 1; }
+                  case "$PROFILE" in
+                      preview|preview:device) environment=preview ;;
+                      production) environment=production ;;
+                      *) echo "::error::Unsupported profile"; exit 1 ;;
+                  esac
+                  case "$PLATFORM" in android|ios|all) ;; *) exit 1 ;; esac
+                  case "$OPERATION" in build|update) ;; *) exit 1 ;; esac
+                  if [[ "$PROFILE" == production ]]; then
+                      [[ "$CONFIRMATION" == RELEASE ]] || { echo "::error::Type RELEASE to confirm production"; exit 1; }
+                  fi
+                  if [[ "$SUBMIT" == true ]]; then
+                      [[ "$PROFILE" == production && "$OPERATION" == build ]] || { echo "::error::Submission requires a production build"; exit 1; }
+                  fi
+                  if [[ "$OPERATION" == update && "$PROFILE" == preview:device ]]; then
+                      echo "::error::Use preview for OTA updates"; exit 1
+                  fi
+                  echo "environment=$environment" >> "$GITHUB_OUTPUT"
+
+    validate:
+        needs: guard
+        uses: ./.github/workflows/expo-ci.yml
+        with:
+            app_directory: ${{ inputs.app_directory }}
+            install_directory: ${{ inputs.install_directory }}
+            bun_version: ${{ inputs.bun_version }}
+
+    smoke:
+        needs: guard
+        if: inputs.run_smoke
+        uses: ./.github/workflows/expo-maestro.yml
+        with:
+            app_directory: ${{ inputs.app_directory }}
+            install_directory: ${{ inputs.install_directory }}
+            bun_version: ${{ inputs.bun_version }}
+            app_id: ${{ inputs.app_id }}
+            flows_directory: ${{ inputs.flows_directory }}
+
+    release:
+        needs: [guard, validate, smoke]
+        if: ${{ !cancelled() && needs.guard.result == 'success' && needs.validate.result == 'success' && (needs.smoke.result == 'success' || (!inputs.run_smoke && needs.smoke.result == 'skipped')) }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        environment: ${{ needs.guard.outputs.environment }}
+        concurrency:
+            group: expo-release-${{ github.repository }}-${{ needs.guard.outputs.environment }}
+            cancel-in-progress: false
+        env:
+            PROFILE: ${{ inputs.profile }}
+            PLATFORM: ${{ inputs.platform }}
+            RELEASE_ENV: ${{ needs.guard.outputs.environment }}
+        steps:
+
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: ${{ inputs.bun_version }}
+
+            - name: Install dependencies
+              working-directory: ${{ inputs.install_directory }}
+              run: bun install --frozen-lockfile
+
+            - name: Require environment-scoped credentials
+              env:
+                  EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+                  PRODUCTION_READY: ${{ vars.EXPO_PRODUCTION_READY }}
+              run: |
+                  [[ -n "$EXPO_TOKEN" ]] || { echo "::error::Configure EXPO_TOKEN in the deployment environment"; exit 1; }
+                  if [[ "$RELEASE_ENV" == production ]]; then
+                      [[ "$PRODUCTION_READY" == true ]] || { echo "::error::Configure required reviewers and EXPO_PRODUCTION_READY=true on the production environment"; exit 1; }
+                  fi
+
+            - uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # 9.0.2
+              with:
+                  eas-version: ${{ inputs.eas_version }}
+                  token: ${{ secrets.EXPO_TOKEN }}
+
+            - name: Validate app configuration with EAS environment
+              working-directory: ${{ inputs.app_directory }}
+              run: |
+                  eas env:exec "$RELEASE_ENV" "RELEASE_PROFILE=$PROFILE RELEASE_PLATFORM=$PLATFORM bun run release:check" --non-interactive
+
+            - name: Build and optionally submit
+              if: inputs.operation == 'build'
+              working-directory: ${{ inputs.app_directory }}
+              env:
+                  SUBMIT: ${{ inputs.submit }}
+              run: |
+                  set -euo pipefail
+                  args=(--platform "$PLATFORM" --profile "$PROFILE" --non-interactive --wait --freeze-credentials --message "Git $GITHUB_SHA")
+                  if [[ "$SUBMIT" == true ]]; then args+=(--auto-submit-with-profile production); fi
+                  eas build "${args[@]}" --json > "$RUNNER_TEMP/expo-build.json"
+                  jq -e 'type == "array" and length > 0 and all(.[]; .status == "FINISHED")' "$RUNNER_TEMP/expo-build.json" > /dev/null
+                  jq '[.[] | {id, platform, status, appVersion, appBuildVersion, runtimeVersion, gitCommitHash}]' "$RUNNER_TEMP/expo-build.json" > "$RUNNER_TEMP/expo-release.json"
+                  printf '### Expo build (%s)\nCommit: %s\n\n' "$PROFILE" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+                  jq -r '.[] | "- \(.platform): build \(.id), version \(.appVersion // "unknown"), build number \(.appBuildVersion // "unknown")"' "$RUNNER_TEMP/expo-release.json" >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Check OTA native compatibility
+              if: inputs.operation == 'update'
+              working-directory: ${{ inputs.app_directory }}
+              run: |
+                  set -euo pipefail
+                  # Fingerprint policy is mandatory; the app-specific preflight also checks the update URL.
+                  eas env:exec "$RELEASE_ENV" 'bunx --no-install expo config --type public --json' --non-interactive > "$RUNNER_TEMP/expo-config.json"
+                  jq -e '.runtimeVersion.policy == "fingerprint" and (.updates.url | type == "string")' "$RUNNER_TEMP/expo-config.json" >/dev/null
+                  platforms=("$PLATFORM")
+                  if [[ "$PLATFORM" == all ]]; then platforms=(android ios); fi
+                  for target in "${platforms[@]}"; do
+                      hash=$(eas fingerprint:generate --platform "$target" --environment "$RELEASE_ENV" --json --non-interactive | jq -er '.hash // .fingerprint.hash')
+                      [[ "$hash" =~ ^[a-fA-F0-9]{40,64}$ ]] || { echo "::error::Invalid runtime fingerprint"; exit 1; }
+                      eas build:list --platform "$target" --status finished --channel "$RELEASE_ENV" --runtime-version "$hash" --fingerprint-hash "$hash" --json --non-interactive > "$RUNNER_TEMP/matching-$target.json"
+                      jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/matching-$target.json" >/dev/null || { echo "::error::No matching native build for $target; publish a new binary first"; exit 1; }
+                  done
+
+            - name: Publish compatible OTA
+              if: inputs.operation == 'update'
+              working-directory: ${{ inputs.app_directory }}
+              run: |
+                  eas update --channel "$RELEASE_ENV" --environment "$RELEASE_ENV" --platform "$PLATFORM" --message "Git $GITHUB_SHA" --non-interactive --json > "$RUNNER_TEMP/expo-update.json"
+                  jq '[.[] | {id, group, platform, runtimeVersion, message}]' "$RUNNER_TEMP/expo-update.json" > "$RUNNER_TEMP/expo-release.json"
+                  printf '### OTA (%s)\nCommit: %s\n' "$RELEASE_ENV" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload release trace
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: expo-${{ inputs.operation }}-${{ needs.guard.outputs.environment }}-${{ github.run_id }}
+                  path: ${{ runner.temp }}/expo-release.json
+                  if-no-files-found: error
+                  retention-days: 30
