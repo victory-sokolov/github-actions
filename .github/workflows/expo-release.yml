@@ -47,12 +47,6 @@ on:
             flows_directory:
                 type: string
                 default: .maestro/smoke
-            format_script:
-                type: string
-                default: ''
-            test_script:
-                type: string
-                default: test
         secrets:
             EXPO_TOKEN:
                 required: false
@@ -104,8 +98,6 @@ jobs:
             app_directory: ${{ inputs.app_directory }}
             install_directory: ${{ inputs.install_directory }}
             bun_version: ${{ inputs.bun_version }}
-            format_script: ${{ inputs.format_script }}
-            test_script: ${{ inputs.test_script }}
 
     smoke:
         needs: guard
