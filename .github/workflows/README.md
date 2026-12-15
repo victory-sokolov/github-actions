@@ -538,13 +538,14 @@ Three reusable workflows support both root-level Expo apps and monorepos:
 
 | Workflow | Purpose |
 | --- | --- |
-| `expo-ci.yml` | Credential-free frozen Bun install, Expo Doctor, typecheck, lint, unit tests and optional formatting |
+| `expo-ci.yml` | Credential-free frozen Bun install, Expo Doctor, typecheck, lint, unit tests and formatting |
 | `expo-maestro.yml` | Android release APK smoke test on an emulator without store signing credentials |
 | `expo-release.yml` | Validated cloud preview/production builds, optional store submission and fingerprint-compatible OTA updates |
 
-For a root app call `expo-ci.yml` with `app_directory: .`, `install_directory: .`
-and `format_script: format:check`. The app directory defaults to `apps/mobile`
-for existing monorepos; configure scripts using their package.json names.
+For a root app call `expo-ci.yml` with `app_directory: .` and `install_directory: .`.
+The app directory defaults to `apps/mobile` for existing monorepos. All apps
+must expose the standard package.json scripts: `doctor`, `typecheck`,
+`format:check`, `lint`, and `test`.
 The old `build_type` input is retained solely to fail clearly for legacy build
 requests. Migrate cloud/local build callers to the release workflow or run local
 EAS builds separately; validation never needs Expo credentials.
