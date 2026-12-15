@@ -25,12 +25,10 @@ dependabot = "dependabot"
 [files]
 extend-exclude = [
   "*.lock",
-  "*.lockb",
   "package-lock.json",
   "pnpm-lock.yaml",
   ".oxlintrc.json",
   ".oxfmtrc.json",
-  "bun.lockb",
   "*.min.js",
   "*.min.css",
   "dist/",

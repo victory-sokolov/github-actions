@@ -23,14 +23,14 @@ pre-commit:
       glob: '**/package.json'
       run: |
         sfw bun install --lockfile-only --ignore-scripts
-        git add -- bun.lock bun.lockb 2>/dev/null || true
+        git add -- bun.lock 2>/dev/null || true
     format:
       priority: 2
       run: bun run format
       stage_fixed: true
     lint:
       priority: 3
-      run: bun run lint
+      run: bun run lint:fix
       stage_fixed: true
     typecheck:
       priority: 4
@@ -44,11 +44,11 @@ pre-commit:
 post-merge:
   commands:
     bun-install:
-      glob: "{package.json,**/package.json,bun.lock,bun.lockb}"
+      glob: "{package.json,**/package.json,bun.lock}"
       run: bun install
 
 post-rewrite:
   commands:
     bun-install:
-      glob: "{package.json,**/package.json,bun.lock,bun.lockb}"
+      glob: "{package.json,**/package.json,bun.lock}"
       run: bun install

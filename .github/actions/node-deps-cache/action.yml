@@ -59,7 +59,7 @@ runs:
         fi
 
         # Auto-detect based on lock files
-        if [ -f "bun.lock" ] || [ -f "bun.lockb" ]; then
+        if [ -f "bun.lock" ]; then
           echo "package-manager=bun" >> $GITHUB_OUTPUT
         elif [ -f "pnpm-lock.yaml" ]; then
           echo "package-manager=pnpm" >> $GITHUB_OUTPUT
@@ -102,7 +102,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.bun/install/cache
-        key: ${{ runner.os }}-bun-${{ hashFiles(format('{0}/bun.lock', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) }}
+        key: ${{ runner.os }}-bun-${{ hashFiles(format('{0}/bun.lock', inputs.working-directory)) }}
         restore-keys: |
           ${{ runner.os }}-bun-
 

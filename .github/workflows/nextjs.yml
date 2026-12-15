@@ -57,7 +57,7 @@ jobs:
                   path: |
                       ~/.npm
                       ${{ github.workspace }}/.next/cache
-                  key: ${{ runner.os }}-nextjs-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) }}
+                  key: ${{ runner.os }}-nextjs-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory)) }}
                   restore-keys: |
                       ${{ runner.os }}-nextjs-${{ hashFiles('**/bun-lock') }}
 
