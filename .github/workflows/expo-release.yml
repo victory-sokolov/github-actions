@@ -33,10 +33,6 @@ on:
                 description: Type RELEASE for production
                 type: string
                 default: ''
-            release_check_script:
-                description: Optional application-specific release validation script
-                type: string
-                default: ''
             run_smoke:
                 description: Require Android Maestro smoke test before release
                 type: boolean
@@ -123,7 +119,6 @@ jobs:
             PROFILE: ${{ inputs.profile }}
             PLATFORM: ${{ inputs.platform }}
             RELEASE_ENV: ${{ needs.guard.outputs.environment }}
-            RELEASE_CHECK_SCRIPT: ${{ inputs.release_check_script }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -148,11 +143,9 @@ jobs:
                   eas-version: ${{ inputs.eas_version }}
                   token: ${{ secrets.EXPO_TOKEN }}
             - name: Validate app configuration with EAS environment
-              if: inputs.release_check_script != ''
               working-directory: ${{ inputs.app_directory }}
               run: |
-                  [[ "$RELEASE_CHECK_SCRIPT" =~ ^[a-zA-Z0-9:_-]+$ ]] || exit 1
-                  eas env:exec "$RELEASE_ENV" "RELEASE_PROFILE=$PROFILE RELEASE_PLATFORM=$PLATFORM bun run $RELEASE_CHECK_SCRIPT" --non-interactive
+                  eas env:exec "$RELEASE_ENV" "RELEASE_PROFILE=$PROFILE RELEASE_PLATFORM=$PLATFORM bun run release:check" --non-interactive
             - name: Build and optionally submit
               if: inputs.operation == 'build'
               working-directory: ${{ inputs.app_directory }}
