@@ -531,3 +531,47 @@ The Node.js CI workflow uploads two types of artifacts:
 ### Cloudflare Workers production deployment
 
 Use `cloudflare-workers-deploy.yml` for Bun applications targeting Workers (not Pages). It installs frozen dependencies, builds, then deploys with Wrangler 4. The caller must trigger on pushes to `main` or manual dispatch on `main`, supply `project-name`, and explicitly pass `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`. Optionally set `working-directory` and `config` (relative to that directory); omit `config` for framework-generated Wrangler config discovery. Production deployments are serialized per repository and Worker. PR previews remain a separate workflow.
+
+## Expo mobile workflows
+
+Three reusable workflows support both root-level Expo apps and monorepos:
+
+| Workflow | Purpose |
+| --- | --- |
+| `expo-ci.yml` | Credential-free frozen Bun install, Expo Doctor, typecheck, lint, unit tests and optional formatting |
+| `expo-maestro.yml` | Android release APK smoke test on an emulator without store signing credentials |
+| `expo-release.yml` | Validated cloud preview/production builds, optional store submission and fingerprint-compatible OTA updates |
+
+For a root app call `expo-ci.yml` with `app_directory: .`, `install_directory: .`
+and `format_script: format:check`. The app directory defaults to `apps/mobile`
+for existing monorepos; configure scripts using their package.json names.
+The old `build_type` input is retained solely to fail clearly for legacy build
+requests. Migrate cloud/local build callers to the release workflow or run local
+EAS builds separately; validation never needs Expo credentials.
+
+For release callers, use a workflow_dispatch trigger, pass the selected operation
+(build/update), profile (preview, preview:device, production), platform and
+submit flag. Only the repository's default branch may release. Production also
+requires the exact confirmation RELEASE. Optional `run_smoke: true` and
+`app_id` gate release on native smoke tests.
+
+Create separate GitHub Environments named preview and production. Put the
+appropriate EXPO_TOKEN in each environment (not in repository-wide secrets),
+restrict deployment branches to the default branch, and configure required
+reviewers and prevent self-review on production where supported. Only after
+setting these controls, set the production environment variable
+EXPO_PRODUCTION_READY=true. The marker does not itself configure or verify
+reviewers. Never pass secrets: inherit to PR validation. EAS build signing
+credentials and store submission credentials must be provisioned separately
+in EAS. The workflow never runs submission on PRs and never submits the
+"latest" unrelated build: auto-submission is attached to the requested build.
+
+Set up EAS environments and project identifiers in the consumer repository.
+For OTA, configure Expo Updates with the fingerprint runtime policy and matching
+preview/production channels. The release workflow checks for a finished native
+build with the computed fingerprint and runtime on every selected platform
+before publishing. If no compatible build exists, build a new binary first.
+Use the same EAS environment for build and update. The job summary and release
+artifact record the commit/build identifiers without publishing credentials.
+
+Pin caller uses references to a reviewed commit SHA or approved release tag.
