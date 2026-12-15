@@ -20,16 +20,16 @@ lefthook install
 
 ## Available Pre-commit Commands
 
-This configuration runs the following checks in parallel before each commit:
+This configuration runs the following commands in order before each commit:
 
 | Command | Description | Required Script |
 |---------|-------------|-----------------|
 | `merge-conflict-markers` | Blocks commits when staged files contain unresolved merge conflict markers | — |
-| `format` | Formats code and stages fixes | `bun run format` |
-| `lint` | Runs the linter | `bun run lint` |
+| `deps-sync` | Updates the lockfile when `package.json` is staged | `sfw bun install --lockfile-only --ignore-scripts` |
+| `lint` | Applies and stages automatic lint fixes on staged paths | `bun run lint:fix` |
+| `format` | Formats and stages edits on staged paths | `bun run format` |
 | `typecheck` | Runs TypeScript type checking | `bun run typecheck` |
 | `duplicate-code` | Checks for duplicate code | `bun run jscpd` |
-| `deps-sync` | Updates the lockfile when `package.json` is staged | `sfw bun install --frozen-lockfile --ignore-scripts` |
 
 ## Prerequisites
 
@@ -38,12 +38,14 @@ Your project must have these npm scripts defined in `package.json`:
 ```json
 {
   "scripts": {
-    "format:check": "biome check .",
-    "lint": "biome lint .",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt --write",
     "typecheck": "tsc --noEmit"
   }
 }
 ```
+
+The lint and format jobs pass staged paths to Oxlint and Oxfmt. Keep directory arguments out of these scripts so the hook can control which files they edit. Lefthook stages the fixes, then reapplies any unstaged edits. If Git cannot reapply an unstaged edit because it overlaps a fix, Lefthook stops the commit and restores the original staged and unstaged changes.
 
 ## Customization
 

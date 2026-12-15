@@ -18,6 +18,10 @@ on:
                 required: false
                 default: 'bun'
                 type: string
+        secrets:
+            DOTENV_PRIVATE_KEY_LOCAL:
+                description: 'dotenvx private key for an encrypted .env.local'
+                required: false
 
 permissions:
     contents: read
@@ -62,6 +66,8 @@ jobs:
                       ${{ runner.os }}-nextjs-${{ hashFiles('**/bun-lock') }}
 
             - name: 🏗️ Run build
+              env:
+                  DOTENV_PRIVATE_KEY_LOCAL: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL }}
               run: |
                   if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
                     pnpm run build
