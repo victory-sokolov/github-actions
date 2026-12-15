@@ -120,11 +120,7 @@ jobs:
 
     release:
         needs: [guard, validate, smoke]
-        if: >-
-            !cancelled() &&
-            needs.guard.result == 'success' &&
-            needs.validate.result == 'success' &&
-            (needs.smoke.result == 'success' || (!inputs.run_smoke && needs.smoke.result == 'skipped'))
+        if: ${{ !cancelled() && needs.guard.result == 'success' && needs.validate.result == 'success' && (needs.smoke.result == 'success' || (!inputs.run_smoke && needs.smoke.result == 'skipped')) }}
         runs-on: ubuntu-latest
         timeout-minutes: 120
         environment: ${{ needs.guard.outputs.environment }}
@@ -164,7 +160,7 @@ jobs:
               working-directory: ${{ inputs.app_directory }}
               run: |
                   [[ "$RELEASE_CHECK_SCRIPT" =~ ^[a-zA-Z0-9:_-]+$ ]] || exit 1
-                  eas env:exec "$RELEASE_ENV" "RELEASE_PROFILE=$PROFILE bun run $RELEASE_CHECK_SCRIPT" --non-interactive
+                  eas env:exec "$RELEASE_ENV" "RELEASE_PROFILE=$PROFILE RELEASE_PLATFORM=$PLATFORM bun run $RELEASE_CHECK_SCRIPT" --non-interactive
             - name: Build and optionally submit
               if: inputs.operation == 'build'
               working-directory: ${{ inputs.app_directory }}
