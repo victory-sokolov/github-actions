@@ -3,6 +3,10 @@ name: Reusable Node.js CI
 on:
   workflow_call:
     inputs:
+      working-directory:
+        description: 'Directory containing package.json and the lockfile'
+        default: '.'
+        type: string
       package-manager:
         description: 'Package manager to use (bun or pnpm)'
         default: 'bun'
@@ -43,12 +47,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.working-directory }}
   cancel-in-progress: true
 
 jobs:
   ci:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - name: 📥 Checkout commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,6 +87,7 @@ jobs:
         with:
           package-manager: ${{ inputs.package-manager }}
           node-version: ${{ steps.nvm.outputs.NODE_VERSION }}
+          working-directory: ${{ inputs.working-directory }}
 
       - name: 📋 Display tool versions
         run: |
