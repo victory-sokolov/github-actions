@@ -1,0 +1,143 @@
+name: Reusable Node.js Projects CI
+
+on:
+  workflow_call:
+    inputs:
+      projects:
+        description: 'JSON array of project directories, with optional allowUnlocked for new projects'
+        required: true
+        type: string
+      node-version:
+        description: 'Node.js version'
+        default: '24'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-node-projects
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: '10'
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-projects-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-projects-
+
+      - name: Socket firewall
+        uses: socketdev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6
+        with:
+          mode: firewall-free
+
+      - name: Install and verify each project
+        env:
+          PROJECTS: ${{ inputs.projects }}
+        run: |
+          node --input-type=module <<'JS'
+          import { spawnSync } from 'node:child_process';
+          import { existsSync, readFileSync, realpathSync } from 'node:fs';
+          import { resolve, relative, isAbsolute, sep } from 'node:path';
+
+          const root = realpathSync(process.cwd());
+          const input = JSON.parse(process.env.PROJECTS);
+          if (!Array.isArray(input) || input.length === 0) {
+            throw new Error('projects must be a nonempty JSON array');
+          }
+          const projects = input.map(value => {
+            const project = typeof value === 'string' ? { directory: value } : value;
+            if (typeof project.directory !== 'string' || isAbsolute(project.directory)) {
+              throw new Error('Project directory must be relative');
+            }
+            const cwd = realpathSync(resolve(root, project.directory));
+            const path = relative(root, cwd);
+            if (path === '..' || path.startsWith('..' + sep) || isAbsolute(path)) {
+              throw new Error('Project directory must be inside the checkout');
+            }
+            return { ...project, cwd, path: path || '.' };
+          });
+          if (new Set(projects.map(project => project.cwd)).size !== projects.length) {
+            throw new Error('Duplicate project directories');
+          }
+
+          const failures = [];
+          function run(project, command, args, label) {
+            console.log('::group::' + project.path + ' / ' + label);
+            const result = spawnSync(command, args, {
+              cwd: project.cwd,
+              stdio: 'inherit',
+              env: { ...process.env, CI: 'true' },
+            });
+            console.log('::endgroup::');
+            if (result.status !== 0 || result.error) {
+              failures.push(project.path + ': ' + label);
+              console.error(result.error?.message ?? 'Exit status ' + result.status);
+              return false;
+            }
+            return true;
+          }
+
+          // Use the owning project's lockfile and toolchain, not its parent's.
+          for (const project of projects) {
+            const manifest = JSON.parse(readFileSync(resolve(project.cwd, 'package.json'), 'utf8'));
+            const scripts = manifest.scripts ?? {};
+            const hasBunLock = existsSync(resolve(project.cwd, 'bun.lock'));
+            const hasPnpmLock = existsSync(resolve(project.cwd, 'pnpm-lock.yaml'));
+            const manager = hasPnpmLock && !hasBunLock ? 'pnpm' : 'bun';
+            if (!hasBunLock && !hasPnpmLock && project.allowUnlocked !== true) {
+              failures.push(project.path + ': missing lockfile');
+              continue;
+            }
+            if (!hasBunLock && !hasPnpmLock) {
+              console.warn('::warning::' + project.path + ' has no committed lockfile');
+            }
+            const install = ['install', '--ignore-scripts'];
+            if (hasBunLock || hasPnpmLock) install.push('--frozen-lockfile');
+            if (!run(project, 'sfw', [manager, ...install], 'install')) continue;
+
+            for (const name of ['lint', 'format:check', 'typecheck', 'build', 'test', 'jscpd', 'knip', 'audit']) {
+              if (!scripts[name]) continue;
+              const args = ['run', name];
+              // Parent lint must not apply its configuration to independently checked children.
+              if (name === 'lint' && project.scopeNestedLint === true) {
+                for (const child of projects) {
+                  const nested = relative(project.cwd, child.cwd);
+                  if (nested && nested !== '..' && !nested.startsWith('..' + sep) && !isAbsolute(nested)) {
+                    args.push('--ignore-pattern', nested.split(sep).join('/') + '/**');
+                  }
+                }
+              }
+              run(project, manager, args, name);
+            }
+          }
+          if (failures.length) {
+            console.error('Failed checks:\n' + failures.join('\n'));
+            process.exitCode = 1;
+          }
+          JS
