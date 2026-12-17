@@ -177,20 +177,24 @@ jobs:
       - name: 🧪 Run tests
         if: inputs.run-tests && steps.scripts.outputs.test == 'true'
         run: |
+          TEST_SCRIPT=test
+          if [ "${{ steps.scripts.outputs.test_coverage }}" = "true" ]; then
+            TEST_SCRIPT=test:coverage
+          fi
           if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
             if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run test:coverage --filter=""
+              pnpm turbo run "$TEST_SCRIPT" --filter=""
             else
-              bunx turbo run test:coverage --filter=""
+              bunx turbo run "$TEST_SCRIPT" --filter=""
             fi
           elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm test --coverage
+            pnpm run "$TEST_SCRIPT"
           else
-            bun run test:coverage
+            bun run "$TEST_SCRIPT"
           fi
 
       - name: 🌿 Run Fallow checks
-        if: inputs.run-fallow
+        if: inputs.run-fallow && steps.scripts.outputs.fallow == 'true'
         run: |
           BASE="origin/${{ github.base_ref || 'main' }}"
           if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
