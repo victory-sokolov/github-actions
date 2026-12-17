@@ -48,6 +48,7 @@ export interface SyncPlan {
     manifestPath: string;
     manifest?: Buffer;
     allowedPaths: string[];
+    directory: string;
 }
 
 export const git = (
@@ -254,5 +255,6 @@ export const planSync = (options: SyncOptions): SyncPlan => {
         manifestPath: options.manifestPath,
         manifest,
         allowedPaths: [...paths.map(path => source.directory + '/' + path), options.manifestPath],
+        directory: source.directory,
     };
 };

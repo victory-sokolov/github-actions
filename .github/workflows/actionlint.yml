@@ -46,3 +46,6 @@ jobs:
 
       - name: Test Node projects CI
         run: bun test .github/actions/node-projects-ci/node-projects-ci.test.ts
+
+      - name: Test template synchronization
+        run: bun test .github/actions/template-sync/template-sync.test.ts

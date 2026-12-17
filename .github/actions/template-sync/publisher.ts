@@ -46,18 +46,18 @@ export const buildTree = (options: SyncOptions, plan: SyncPlan): string => {
     }
 };
 
-interface PublishOptions extends SyncOptions {
+export interface PublishOptions extends SyncOptions {
     repository: string;
     base: string;
     appSlug: string;
     token: string;
 }
 
-interface PullRequest {
+export interface PullRequest {
     number: number;
-    url: string;
-    author: { login: string };
-    isCrossRepository: boolean;
+    html_url: string;
+    user: { login: string };
+    head: { repo: { full_name: string } };
 }
 
 const validateRepo = (repository: string): void => {
@@ -90,7 +90,7 @@ const remoteGit = (options: PublishOptions, args: string[]): string => {
 
 const gh = (options: PublishOptions, args: string[]): string => {
     try {
-        return execFileSync('gh', [...args, '--repo', options.repository], {
+        return execFileSync('gh', args, {
             env: { ...process.env, GH_TOKEN: options.token, GH_PROMPT_DISABLED: '1' },
             stdio: ['ignore', 'pipe', 'pipe'],
         }).toString('utf8').trim();
@@ -99,20 +99,44 @@ const gh = (options: PublishOptions, args: string[]): string => {
     }
 };
 
-const listPrs = (options: PublishOptions, branch: string): PullRequest[] =>
-    JSON.parse(gh(options, [
-        'pr', 'list', '--head', branch, '--base', options.base, '--state', 'open',
-        '--json', 'number,url,author,isCrossRepository',
-    ]));
+export interface PublishTransport {
+    readRef(ref: string): string | undefined;
+    fetch(ref: string): void;
+    push(commit: string, ref: string): void;
+    list(branch: string): PullRequest[];
+    create(branch: string): string;
+}
 
-const remoteRef = (options: PublishOptions, remote: string, ref: string): string | undefined =>
-    remoteGit(options, ['ls-remote', '--refs', remote, ref]).split('\t')[0] || undefined;
+const githubTransport = (options: PublishOptions): PublishTransport => {
+    const remote = 'https://github.com/' + options.repository + '.git';
+    const endpoint = 'repos/' + options.repository + '/pulls';
+    return {
+        readRef: ref => remoteGit(options, ['ls-remote', '--refs', remote, ref]).split('\t')[0] || undefined,
+        fetch: ref => { remoteGit(options, ['fetch', '--no-tags', remote, ref]); },
+        push: (commit, ref) => { remoteGit(options, ['push', remote, commit + ':' + ref]); },
+        list: branch => JSON.parse(gh(options, [
+            'api', '--method', 'GET', endpoint, '-f', 'state=open',
+            '-f', 'head=' + options.repository.split('/')[0] + ':' + branch,
+            '-f', 'base=' + options.base,
+        ])),
+        create: branch => gh(options, [
+            'api', '--method', 'POST', endpoint,
+            '-f', 'base=' + options.base,
+            '-f', 'head=' + branch,
+            '-f', 'title=chore: synchronize ' + options.sourceKey + ' template',
+            '-f', 'body=Updates allowlisted template files and the pinned manifest. Review all changes and run normal product CI. No automatic merge.',
+            '--jq', '.html_url',
+        ]),
+    };
+};
 
 /** Append reviewable commits only. No force pushes, base writes, or auto-merge. */
-export const publishSync = (options: PublishOptions): string => {
+export const publishSync = (
+    options: PublishOptions,
+    transport = githubTransport(options),
+): string => {
     validateRepo(options.repository);
     if (!options.token || !options.appSlug) throw new Error('Missing GitHub App identity.');
-    const remote = 'https://github.com/' + options.repository + '.git';
     const branch = 'template-sync/' + options.sourceKey;
     const branchRef = 'refs/heads/' + branch;
     const baseRef = 'refs/heads/' + options.base;
@@ -120,13 +144,13 @@ export const publishSync = (options: PublishOptions): string => {
 
     const basePlan = planSync(options);
     assertConflictFree(basePlan);
-    if (remoteRef(options, remote, baseRef) !== options.targetCommit) {
+    if (transport.readRef(baseRef) !== options.targetCommit) {
         throw new Error('Default branch advanced; run synchronization again.');
     }
 
-    const existing = remoteRef(options, remote, branchRef);
-    const prs = listPrs(options, branch);
-    if (prs.length > 1 || prs.some(pr => pr.isCrossRepository || pr.author.login !== options.appSlug + '[bot]')) {
+    const existing = transport.readRef(branchRef);
+    const prs = transport.list(branch);
+    if (prs.length > 1 || prs.some(pr => pr.head.repo.full_name !== options.repository || pr.user.login !== options.appSlug + '[bot]')) {
         throw new Error('An existing PR is not owned by the configured GitHub App.');
     }
     if (prs.length && !existing) throw new Error('Existing PR branch is missing.');
@@ -134,7 +158,7 @@ export const publishSync = (options: PublishOptions): string => {
     let parent = options.targetCommit;
     let plan = basePlan;
     if (existing) {
-        remoteGit(options, ['fetch', '--no-tags', remote, branchRef]);
+        transport.fetch(branchRef);
         if (textGit(options.target, ['rev-parse', 'FETCH_HEAD']) !== existing) {
             throw new Error('Sync branch changed during planning; retry.');
         }
@@ -152,7 +176,10 @@ export const publishSync = (options: PublishOptions): string => {
         const branchOptions = { ...options, targetCommit: existing };
         plan = planSync(branchOptions);
         assertConflictFree(plan);
-        const changedPaths = git(options.target, ['diff', '--name-only', '-z', options.targetCommit, existing])
+        if (plan.directory !== basePlan.directory) {
+            throw new Error('Existing sync branch changed the target directory. Review it manually.');
+        }
+        const changedPaths = git(options.target, ['diff', '--no-renames', '--name-only', '-z', options.targetCommit, existing])
             .toString('utf8').split('\0').filter(Boolean);
         const allowed = new Set([...basePlan.allowedPaths, ...plan.allowedPaths]);
         if (changedPaths.some(path => !allowed.has(path))) {
@@ -178,18 +205,14 @@ export const publishSync = (options: PublishOptions): string => {
             const commit = git(options.target, ['commit-tree', tree, '-p', parent, '-m',
                 'chore: sync ' + options.sourceKey + ' template to ' + options.upstreamCommit], { env })
                 .toString('utf8').trim();
-            if (remoteRef(options, remote, baseRef) !== options.targetCommit ||
-                remoteRef(options, remote, branchRef) !== existing) {
+            if (transport.readRef(baseRef) !== options.targetCommit ||
+                transport.readRef(branchRef) !== existing) {
                 throw new Error('A branch changed during planning; retry.');
             }
-            remoteGit(options, ['push', remote, commit + ':' + branchRef]);
+            transport.push(commit, branchRef);
         }
     }
 
-    if (prs[0]) return 'Existing review PR: ' + prs[0].url;
-    return gh(options, [
-        'pr', 'create', '--base', options.base, '--head', branch,
-        '--title', 'chore: synchronize ' + options.sourceKey + ' template',
-        '--body', 'Updates allowlisted template files and the pinned manifest. Review all changes and run normal product CI. No automatic merge.',
-    ]);
+    if (prs[0]) return 'Existing review PR: ' + prs[0].html_url;
+    return transport.create(branch);
 };
