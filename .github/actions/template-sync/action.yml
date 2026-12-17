@@ -1,0 +1,62 @@
+name: Template synchronization
+description: Plan or publish a conflict-safe, review-only template update
+inputs:
+  mode:
+    description: plan or publish
+    required: true
+  target:
+    description: Downstream Git checkout
+    required: true
+  upstream:
+    description: Upstream Git checkout with history
+    required: true
+  target-commit:
+    description: Checked out default branch commit
+    required: true
+  upstream-repository:
+    description: Upstream owner/repository
+    required: true
+  upstream-commit:
+    description: Pinned upstream commit
+    required: true
+  manifest:
+    description: Downstream manifest path
+    required: true
+  source-key:
+    description: Key in the version 1 manifest
+    required: true
+  include:
+    description: JSON array of exact files or directory prefixes
+    required: true
+  repository:
+    description: Downstream owner/repository
+    required: false
+  base:
+    description: Default branch name
+    required: false
+  app-slug:
+    description: GitHub App slug
+    required: false
+  write-token:
+    description: Scoped GitHub App installation token for publishing
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Run template sync
+      shell: bash
+      env:
+        SYNC_MODE: ${{ inputs.mode }}
+        SYNC_TARGET: ${{ inputs.target }}
+        SYNC_UPSTREAM: ${{ inputs.upstream }}
+        SYNC_TARGET_COMMIT: ${{ inputs.target-commit }}
+        SYNC_UPSTREAM_REPOSITORY: ${{ inputs.upstream-repository }}
+        SYNC_UPSTREAM_COMMIT: ${{ inputs.upstream-commit }}
+        SYNC_MANIFEST: ${{ inputs.manifest }}
+        SYNC_SOURCE_KEY: ${{ inputs.source-key }}
+        SYNC_INCLUDE: ${{ inputs.include }}
+        SYNC_REPOSITORY: ${{ inputs.repository }}
+        SYNC_BASE: ${{ inputs.base }}
+        SYNC_APP_SLUG: ${{ inputs.app-slug }}
+        SYNC_WRITE_TOKEN: ${{ inputs.write-token }}
+      run: bun "$GITHUB_ACTION_PATH/template-sync.ts"

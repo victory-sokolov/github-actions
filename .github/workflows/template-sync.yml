@@ -1,0 +1,205 @@
+name: Reusable upstream template synchronization
+
+on:
+  workflow_call:
+    inputs:
+      upstream-owner:
+        description: Upstream repository owner
+        required: true
+        type: string
+      upstream-repo:
+        description: Upstream repository name (without owner)
+        required: true
+        type: string
+      upstream-ref:
+        description: Full immutable upstream commit SHA
+        required: true
+        type: string
+      source-key:
+        description: Source key in template-sources.json
+        default: api
+        type: string
+      manifest-path:
+        description: Downstream manifest path
+        default: template-sources.json
+        type: string
+      include:
+        description: JSON array of exact files and directory prefixes ending in /
+        required: true
+        type: string
+      app-id:
+        description: GitHub App ID
+        required: true
+        type: string
+      dry-run:
+        description: Report only; no branch or PR writes
+        default: true
+        type: boolean
+    secrets:
+      TEMPLATE_SYNC_APP_PRIVATE_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      upstream-owner:
+        description: Upstream repository owner
+        required: true
+        type: string
+      upstream-repo:
+        description: Upstream repository name (without owner)
+        required: true
+        type: string
+      upstream-ref:
+        description: Full immutable upstream commit SHA
+        required: true
+        type: string
+      source-key:
+        description: Source key in template-sources.json
+        default: api
+        type: string
+      manifest-path:
+        description: Downstream manifest path
+        default: template-sources.json
+        type: string
+      include:
+        description: JSON array of exact files and directory prefixes ending in /
+        required: true
+        type: string
+      app-id:
+        description: GitHub App ID
+        required: true
+        type: string
+      dry-run:
+        description: Report only; no branch or PR writes
+        default: true
+        type: boolean
+
+
+permissions:
+  contents: read
+
+concurrency:
+  group: template-sync-${{ github.repository }}-${{ inputs.source-key }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate trusted invocation
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          UPSTREAM_OWNER: ${{ inputs.upstream-owner }}
+          UPSTREAM_REPO: ${{ inputs.upstream-repo }}
+          UPSTREAM_REF: ${{ inputs.upstream-ref }}
+        run: |
+          if [[ "$EVENT" != workflow_dispatch && "$EVENT" != schedule ]]; then
+            echo "::error::Template sync requires a scheduled or manual default-branch invocation."
+            exit 1
+          fi
+          if [[ "$REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Run this workflow from the default branch."
+            exit 1
+          fi
+          if [[ ! "$UPSTREAM_OWNER" =~ ^[a-zA-Z0-9_.-]+$ || ! "$UPSTREAM_REPO" =~ ^[a-zA-Z0-9_.-]+$ || ! "$UPSTREAM_REF" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Invalid upstream repository or pinned SHA."
+            exit 1
+          fi
+
+      - name: Upstream read-only App token
+        id: upstream-token
+        uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
+        with:
+          app-id: ${{ inputs.app-id }}
+          private-key: ${{ secrets.TEMPLATE_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ inputs.upstream-owner }}
+          repositories: ${{ inputs.upstream-repo }}
+          permission-contents: read
+
+      - name: Check upstream visibility
+        id: visibility
+        env:
+          GH_TOKEN: ${{ steps.upstream-token.outputs.token }}
+          UPSTREAM_REPOSITORY: ${{ inputs.upstream-owner }}/${{ inputs.upstream-repo }}
+        run: |
+          visibility=$(gh api "repos/$UPSTREAM_REPOSITORY" --jq .visibility)
+          echo "upstream=$visibility" >> "$GITHUB_OUTPUT"
+
+      - name: Protect private upstream content
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOWNSTREAM_REPOSITORY: ${{ github.repository }}
+          UPSTREAM_VISIBILITY: ${{ steps.visibility.outputs.upstream }}
+        run: |
+          visibility=$(gh api "repos/$DOWNSTREAM_REPOSITORY" --jq .visibility)
+          if [[ "$UPSTREAM_VISIBILITY" != public && "$visibility" != private ]]; then
+            echo "::error::A non-public upstream may only sync into a private repository."
+            exit 1
+          fi
+
+      - name: Checkout downstream default branch
+        id: target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: downstream
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout pinned upstream
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ inputs.upstream-owner }}/${{ inputs.upstream-repo }}
+          ref: ${{ inputs.upstream-ref }}
+          token: ${{ steps.upstream-token.outputs.token }}
+          path: upstream
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+
+      - name: Plan synchronization
+        uses: victory-sokolov/github-actions/.github/actions/template-sync@main
+        with:
+          mode: plan
+          target: downstream
+          upstream: upstream
+          target-commit: ${{ steps.target.outputs.commit }}
+          upstream-repository: ${{ inputs.upstream-owner }}/${{ inputs.upstream-repo }}
+          upstream-commit: ${{ inputs.upstream-ref }}
+          manifest: ${{ inputs.manifest-path }}
+          source-key: ${{ inputs.source-key }}
+          include: ${{ inputs.include }}
+
+      - name: Downstream scoped write App token
+        if: ${{ !inputs.dry-run }}
+        id: downstream-token
+        uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
+        with:
+          app-id: ${{ inputs.app-id }}
+          private-key: ${{ secrets.TEMPLATE_SYNC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open or update review PR
+        if: ${{ !inputs.dry-run }}
+        uses: victory-sokolov/github-actions/.github/actions/template-sync@main
+        with:
+          mode: publish
+          target: downstream
+          upstream: upstream
+          target-commit: ${{ steps.target.outputs.commit }}
+          upstream-repository: ${{ inputs.upstream-owner }}/${{ inputs.upstream-repo }}
+          upstream-commit: ${{ inputs.upstream-ref }}
+          manifest: ${{ inputs.manifest-path }}
+          source-key: ${{ inputs.source-key }}
+          include: ${{ inputs.include }}
+          repository: ${{ github.repository }}
+          base: ${{ github.event.repository.default_branch }}
+          app-slug: ${{ steps.downstream-token.outputs.app-slug }}
+          write-token: ${{ steps.downstream-token.outputs.token }}

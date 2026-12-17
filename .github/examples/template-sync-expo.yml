@@ -1,0 +1,34 @@
+name: Sync Fastify template
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream-ref:
+        description: Reviewed Fastify commit SHA
+        required: true
+        type: string
+      dry-run:
+        description: Report only
+        default: true
+        type: boolean
+  # Enable schedule only after reviewing a pinned upstream revision:
+  # schedule:
+  #   - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    uses: victory-sokolov/github-actions/.github/workflows/template-sync.yml@main
+    with:
+      upstream-owner: victory-sokolov
+      upstream-repo: fastify-api-boilerplate
+      upstream-ref: ${{ inputs.upstream-ref || '9ce7b55e1013c146ff344aaee49e68dab41a2acb' }}
+      source-key: api
+      manifest-path: template-sources.json
+      include: '["src/","drizzle/",".env.example",".gitignore",".oxfmtrc.json",".oxlintrc.json",".fallowrc.json","drizzle.config.ts","knip.json","lefthook.yml","LICENSE","package.json","README.md","tsconfig.json","vitest.config.ts"]'
+      app-id: ${{ vars.TEMPLATE_SYNC_APP_ID }}
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || github.event_name != 'workflow_dispatch' }}
+    secrets:
+      TEMPLATE_SYNC_APP_PRIVATE_KEY: ${{ secrets.TEMPLATE_SYNC_APP_PRIVATE_KEY }}
