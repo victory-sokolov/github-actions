@@ -1,0 +1,14 @@
+name: Node projects CI
+description: Install and verify independent Node.js projects
+inputs:
+  projects:
+    description: JSON array of project directories and optional project settings
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install and verify each project
+      shell: bash
+      env:
+        PROJECTS: ${{ inputs.projects }}
+      run: bun "$GITHUB_ACTION_PATH/node-projects-ci.ts"
