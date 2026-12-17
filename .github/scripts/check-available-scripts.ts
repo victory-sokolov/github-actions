@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
-const SCRIPTS = ['lint', 'format:check', 'typecheck', 'test', 'build', 'jscpd', 'knip', 'audit'] as const;
+const SCRIPTS = ['lint', 'format:check', 'typecheck', 'test', 'test:coverage', 'build', 'fallow', 'jscpd', 'knip', 'audit'] as const;
 const githubOutput = process.env.GITHUB_OUTPUT;
 
 function writeOutput(line: string) {
