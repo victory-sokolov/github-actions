@@ -1,0 +1,62 @@
+name: Reusable Node.js Projects CI
+
+on:
+  workflow_call:
+    inputs:
+      projects:
+        description: 'JSON array of project directories, with optional allowUnlocked for new projects'
+        required: true
+        type: string
+      node-version:
+        description: 'Node.js version'
+        default: '24'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-node-projects
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: '10'
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-projects-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-projects-
+
+      - name: Socket firewall
+        uses: socketdev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6
+        with:
+          mode: firewall-free
+
+      - name: Install and verify each project
+        uses: victory-sokolov/github-actions/.github/actions/node-projects-ci@main
+        with:
+          projects: ${{ inputs.projects }}
