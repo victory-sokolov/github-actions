@@ -177,9 +177,9 @@ jobs:
       - name: 🧪 Run tests
         if: inputs.run-tests && steps.scripts.outputs.test == 'true'
         run: |
-          TEST_SCRIPT=test
+          TEST_SCRIPT='test'
           if [ "${{ steps.scripts.outputs.test_coverage }}" = "true" ]; then
-            TEST_SCRIPT=test:coverage
+            TEST_SCRIPT='test:coverage'
           fi
           if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
             if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
