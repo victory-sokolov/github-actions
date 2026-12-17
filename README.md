@@ -97,27 +97,23 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
   - Filtering for dev dependencies only
 - **Inputs**: `merge-strategy`, `require-approval`, `auto-merge-dev-deps`
 
-#### `reusable-nextjs.yml`
-- **Purpose**: Reusable workflow for building and exporting Next.js applications
-- **Features**:
-  - Sets up Node.js environment (defaults to latest LTS)
-  - Supports npm, pnpm, and bun package managers
-  - Installs dependencies with frozen lockfile
-  - Builds the Next.js app
-  - Runs tests (if available)
-  - Exports the app for static deployment
-  - Uploads build artifacts
-- **Inputs**: `node-version` (optional, defaults to 'lts'), `working-directory` (optional, defaults to '.'), `package-manager` (optional, defaults to 'npm')
-- **Usage Example**:
-  ```yaml
-  jobs:
-    build:
-      uses: your-org/github-actions/.github/workflows/reusable-nextjs.yml@main
-      with:
-        node-version: '20'
-        package-manager: 'pnpm'
-        working-directory: './nextjs-app'
-  ```
+#### `nextjs.yml`
+
+Builds and validates a Next.js app with npm, pnpm, or Bun. `working-directory` defaults to the repository root and determines where the workflow installs dependencies, caches `.next/cache`, and collects build artifacts. The artifact includes generated output from `dist`, `build`, `.next`, and `out` when present. The Node version defaults to `24` and the package manager defaults to `bun`.
+
+Set `parallel-checks: true` to run React Doctor on a separate runner when it can run without build output or generated files. Use `build-and-export` as the required check. The reusable workflow cancels superseded PR runs. Callers can define separate concurrency for release promotion.
+
+Run the app's regular test suite through `node-ci.yml` for compatible Bun or pnpm projects, or through a caller-owned job. The Next.js workflow runs `test:a11y` after the build as an advisory check.
+
+```yaml
+jobs:
+  nextjs:
+    uses: victory-sokolov/github-actions/.github/workflows/nextjs.yml@main
+    with:
+      package-manager: bun
+      working-directory: apps/web
+      parallel-checks: true
+```
 
 #### `swift.yml`
 - **Purpose**: Swift code linting, building, and testing

@@ -9,7 +9,7 @@ on:
                 default: '24'
                 type: string
             working-directory:
-                description: 'Working directory for the Next.js app'
+                description: 'Path to the Next.js app relative to the repository root'
                 required: false
                 default: '.'
                 type: string
@@ -18,6 +18,10 @@ on:
                 required: false
                 default: 'bun'
                 type: string
+            parallel-checks:
+                description: 'Run React Doctor on a separate runner when it can run without build output'
+                default: false
+                type: boolean
         secrets:
             DOTENV_PRIVATE_KEY_LOCAL:
                 description: 'dotenvx private key for an encrypted .env.local'
@@ -27,12 +31,17 @@ permissions:
     contents: read
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-    cancel-in-progress: true
+    group: reusable-nextjs-${{ github.workflow }}-${{ inputs.working-directory }}-${{ inputs.package-manager }}-${{ inputs.node-version }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-    build-and-export:
+    validate:
+        name: Next.js (${{ matrix.task }})
         runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                task: ${{ fromJSON(inputs.parallel-checks && '["build", "checks"]' || '["build"]') }}
         defaults:
             run:
                 working-directory: ${{ inputs.working-directory }}
@@ -55,17 +64,18 @@ jobs:
                   node-version: '${{ steps.nvm.outputs.NODE_VERSION }}'
                   working-directory: '${{ inputs.working-directory }}'
 
-            - name: Cache Next.js build outputs
+            - name: Cache incremental Next.js build data
+              if: matrix.task == 'build'
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              env:
+                  CACHE_PREFIX: ${{ runner.os }}-${{ runner.arch }}-nextjs-${{ inputs.working-directory }}-${{ steps.nvm.outputs.NODE_VERSION }}-${{ inputs.package-manager }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory)) }}
               with:
-                  path: |
-                      ~/.npm
-                      ${{ github.workspace }}/.next/cache
-                  key: ${{ runner.os }}-nextjs-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory)) }}
-                  restore-keys: |
-                      ${{ runner.os }}-nextjs-${{ hashFiles('**/bun-lock') }}
+                  path: ${{ inputs.working-directory }}/.next/cache
+                  key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}
+                  restore-keys: ${{ env.CACHE_PREFIX }}-
 
             - name: 🏗️ Run build
+              if: matrix.task == 'build'
               env:
                   DOTENV_PRIVATE_KEY_LOCAL: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL }}
               run: |
@@ -77,18 +87,8 @@ jobs:
                     npm run build
                   fi
 
-            - name: 🧪 Run tests
-              run: |
-                  if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-                    pnpm test
-                  elif [ "${{ inputs.package-manager }}" == "bun" ]; then
-                    bun test
-                  else
-                    npm test
-                  fi
-              continue-on-error: true
-
             - name: 🩺 React Doctor
+              if: ${{ !inputs.parallel-checks || matrix.task == 'checks' }}
               run: |
                   if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
                     pnpm run doctor
@@ -99,6 +99,7 @@ jobs:
                   fi
 
             - name: 👁️ Run accessibility tests
+              if: matrix.task == 'build'
               continue-on-error: true
               run: |
                   if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
@@ -110,14 +111,31 @@ jobs:
                   fi
 
             - name: 📤 Upload build artifacts
-              if: success() || failure()
+              if: matrix.task == 'build' && (success() || failure())
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: build-artifacts-${{ inputs.package-manager }}
+                  include-hidden-files: true
                   path: |
-                      dist/
-                      build/
-                      .next/
-                      out/
+                      ${{ inputs.working-directory }}/dist/
+                      ${{ inputs.working-directory }}/build/
+                      ${{ inputs.working-directory }}/.next/
+                      ${{ inputs.working-directory }}/out/
+                      !${{ inputs.working-directory }}/dist/**/.*
+                      !${{ inputs.working-directory }}/build/**/.*
+                      !${{ inputs.working-directory }}/.next/**/.env*
+                      !${{ inputs.working-directory }}/.next/cache/
+                      !${{ inputs.working-directory }}/out/**/.*
                   retention-days: 7
                   compression-level: 6
+
+    build-and-export:
+        if: ${{ always() }}
+        needs: validate
+        runs-on: ubuntu-latest
+        timeout-minutes: 2
+        steps:
+            - name: Require validation to pass
+              env:
+                  VALIDATION_RESULT: ${{ needs.validate.result }}
+              run: test "$VALIDATION_RESULT" = success
