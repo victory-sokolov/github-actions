@@ -46,6 +46,10 @@ Update interactively Git actions: `npx actions-up --include-branches -y`
 - **Purpose**: Reusable lefthook configuration for Node.js/Bun projects
 - **Usage**: See [hooks/lefthook/README.md](hooks/lefthook/README.md)
 
+## Runtime version management
+
+See [Pinned Node.js and Bun runtimes](.github/actions/runtime-versions/README.md) for version files, security scans and Renovate updates.
+
 ## GitHub Actions Workflows
 
 This repository provides reusable GitHub Actions workflows for common CI/CD tasks.

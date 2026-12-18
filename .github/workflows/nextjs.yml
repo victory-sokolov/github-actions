@@ -6,7 +6,7 @@ on:
             node-version:
                 description: 'Node.js version to use'
                 required: false
-                default: '24'
+                default: ''
                 type: string
             working-directory:
                 description: 'Path to the Next.js app relative to the repository root'
@@ -48,27 +48,19 @@ jobs:
         steps:
             - name: Checkout code
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-            - name: Read .nvmrc if exists
-              id: nvm
-              run: |
-                  if [ -f .nvmrc ]; then
-                    echo "NODE_VERSION=$(cat .nvmrc)" >> "$GITHUB_OUTPUT"
-                  else
-                    echo "NODE_VERSION=${{ inputs.node-version }}" >> "$GITHUB_OUTPUT"
-                  fi
-
             - name: 📦 Setup dependencies with cache
+              id: dependencies
               uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
               with:
                   package-manager: '${{ inputs.package-manager }}'
-                  node-version: '${{ steps.nvm.outputs.NODE_VERSION }}'
+                  node-version: '${{ inputs.node-version }}'
                   working-directory: '${{ inputs.working-directory }}'
 
             - name: Cache incremental Next.js build data
               if: matrix.task == 'build'
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               env:
-                  CACHE_PREFIX: ${{ runner.os }}-${{ runner.arch }}-nextjs-${{ inputs.working-directory }}-${{ steps.nvm.outputs.NODE_VERSION }}-${{ inputs.package-manager }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory)) }}
+                  CACHE_PREFIX: ${{ runner.os }}-${{ runner.arch }}-nextjs-${{ inputs.working-directory }}-${{ steps.dependencies.outputs.node-version }}-${{ inputs.package-manager }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory)) }}
               with:
                   path: ${{ inputs.working-directory }}/.next/cache
                   key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}

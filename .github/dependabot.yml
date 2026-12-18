@@ -1,4 +1,6 @@
 version: 2
+# Runtime pins (.nvmrc and .bun-version) are managed separately by Renovate.
+# Runtime vulnerability checks live in runtime-security.yml.
 updates:
   - package-ecosystem: 'github-actions'
     directory: '/'

@@ -1,0 +1,38 @@
+name: Resolve pinned runtimes
+description: Read exact Node.js and Bun versions from project version files
+inputs:
+  working-directory:
+    description: Project directory relative to the repository root
+    default: '.'
+  node-version:
+    description: Explicit Node.js pin for legacy callers without a version file
+    default: ''
+  node-version-file:
+    description: Explicit Node.js version file relative to the repository root
+    default: ''
+  bun-version:
+    description: Explicit Bun pin for legacy callers without a version file
+    default: ''
+  require-bun:
+    description: Whether Bun is required
+    default: 'true'
+outputs:
+  node-version:
+    description: Exact Node.js version
+    value: ${{ steps.versions.outputs.node-version }}
+  bun-version:
+    description: Exact Bun version (empty when not required)
+    value: ${{ steps.versions.outputs.bun-version }}
+runs:
+  using: composite
+  steps:
+    - name: Read runtime pins
+      id: versions
+      shell: bash
+      env:
+        PROJECT_DIR: ${{ inputs.working-directory }}
+        NODE_OVERRIDE: ${{ inputs.node-version }}
+        NODE_FILE: ${{ inputs.node-version-file }}
+        BUN_OVERRIDE: ${{ inputs.bun-version }}
+        REQUIRE_BUN: ${{ inputs.require-bun }}
+      run: bash "$GITHUB_ACTION_PATH/resolve.sh"

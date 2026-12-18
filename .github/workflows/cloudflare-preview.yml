@@ -46,10 +46,18 @@ jobs:
         with:
           ref: ${{ github.event.action == 'closed' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Resolve runtime versions
+        id: versions
+        uses: victory-sokolov/github-actions/.github/actions/runtime-versions@main
+        with:
+          working-directory: ${{ inputs.working-directory }}
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.versions.outputs.bun-version }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: ${{ steps.versions.outputs.node-version }}
       - name: Validate preview name
         id: name
         env:

@@ -12,7 +12,7 @@ inputs:
   node-version:
     description: 'Node.js version'
     required: false
-    default: '24'
+    default: ''
   skip-version-check:
     description: 'Skip version check before publishing'
     required: false

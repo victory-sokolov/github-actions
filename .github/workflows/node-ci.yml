@@ -45,7 +45,7 @@ on:
         type: boolean
       node-version:
         description: 'Node.js version to use'
-        default: '24'
+        default: ''
         type: string
 permissions:
   contents: read
@@ -77,20 +77,19 @@ jobs:
           files: "**/*.md"
         continue-on-error: true
 
-      - name: 📄 Read .nvmrc if exists
-        id: nvm
-        run: |
-          if [ -f .nvmrc ]; then
-            echo "NODE_VERSION=$(cat .nvmrc)" >> "$GITHUB_OUTPUT"
-          else
-            echo "NODE_VERSION=${{ inputs.node-version }}" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Resolve runtime versions
+        id: versions
+        uses: victory-sokolov/github-actions/.github/actions/runtime-versions@main
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          node-version: ${{ inputs.node-version }}
+          require-bun: ${{ inputs.package-manager == 'bun' && 'true' || 'false' }}
 
       - name: Setup Bun for lockfile bootstrap
         if: inputs.bootstrap-lockfile && inputs.package-manager == 'bun' && hashFiles(format('{0}/bun.lock', inputs.working-directory)) == ''
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: '1.4.5'
+          bun-version: ${{ steps.versions.outputs.bun-version }}
 
       - name: Generate initial Bun lockfile
         if: inputs.bootstrap-lockfile && inputs.package-manager == 'bun' && hashFiles(format('{0}/bun.lock', inputs.working-directory)) == ''
@@ -110,7 +109,7 @@ jobs:
         uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
         with:
           package-manager: ${{ inputs.package-manager }}
-          node-version: ${{ steps.nvm.outputs.NODE_VERSION }}
+          node-version: ${{ steps.versions.outputs.node-version }}
           working-directory: ${{ inputs.working-directory }}
 
       - name: 📋 Display tool versions
