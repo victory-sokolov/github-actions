@@ -36,6 +36,10 @@ Both the pull request and baseline approval callers should use the same Playwrig
 
 The comparison job uses read-only repository permissions. No secrets are declared by the reusable workflow; do not pass credentials through command inputs.
 
+### Template synchronization
+
+Use [template-sync.yml](template-sync.yml) for pinned, review-only upstream template updates. See the [manifest, GitHub App setup, conflict policy and Expo/Fastify caller](../actions/template-sync/README.md). Dry run is the default; apply mode opens or updates an App-owned review PR and never merges it.
+
 ### Node.js CI Workflow
 
 Add this to your `.github/workflows/ci.yml` file:
