@@ -7,17 +7,17 @@ inputs:
     required: false
     default: 'bun'
   node-version:
-    description: 'Exact Node.js version for callers without .nvmrc'
+    description: 'Node.js version to use'
     required: false
-    default: ''
+    default: '24'
   node-version-file:
     description: 'File containing the Node.js version to use'
     required: false
     default: ''
   bun-version:
-    description: 'Exact Bun version for callers without .bun-version'
+    description: 'Bun version to use'
     required: false
-    default: ''
+    default: '1.4.5'
   ignore-scripts:
     description: 'Skip package lifecycle scripts during Bun installation'
     required: false
@@ -40,9 +40,6 @@ inputs:
     default: '.'
 
 outputs:
-  node-version:
-    description: 'Resolved Node.js version'
-    value: ${{ steps.versions.outputs.node-version }}
   package-manager:
     description: 'The detected/used package manager'
     value: ${{ steps.detect.outputs.package-manager }}
@@ -73,20 +70,11 @@ runs:
           echo "::warning::No lock file found, defaulting to npm"
         fi
 
-    - name: Resolve runtime versions
-      id: versions
-      uses: victory-sokolov/github-actions/.github/actions/runtime-versions@main
-      with:
-        working-directory: ${{ inputs.working-directory }}
-        node-version: ${{ inputs.node-version }}
-        node-version-file: ${{ inputs.node-version-file }}
-        bun-version: ${{ inputs.bun-version }}
-        require-bun: ${{ steps.detect.outputs.package-manager == 'bun' && 'true' || 'false' }}
-
     - name: 🌿 Setup Node.js
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version: ${{ steps.versions.outputs.node-version }}
+        node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
+        node-version-file: ${{ inputs.node-version-file }}
         cache: ${{ steps.detect.outputs.package-manager != 'bun' && steps.detect.outputs.package-manager || '' }}
         cache-dependency-path: ${{ inputs.working-directory }}/${{ steps.detect.outputs.package-manager == 'pnpm' && 'pnpm-lock.yaml' || 'package-lock.json' }}
         registry-url: ${{ inputs.registry == 'github' && 'https://npm.pkg.github.com' || '' }}
@@ -107,7 +95,7 @@ runs:
       if: steps.detect.outputs.package-manager == 'bun'
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       with:
-        bun-version: ${{ steps.versions.outputs.bun-version }}
+        bun-version: ${{ inputs.bun-version }}
 
     - name: Cache Bun dependencies
       if: steps.detect.outputs.package-manager == 'bun'

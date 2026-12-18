@@ -58,7 +58,7 @@ jobs:
 
 ### Lighthouse CI Workflow
 
-Call `.github/workflows/lighthouse.yml` from a pull-request and/or manual workflow. It checks out the PR head (or the selected commit for a manual run), installs Bun dependencies using the repository's `.nvmrc` and `.bun-version`, builds the project, and runs `bunx lhci autorun`. The caller controls the pull-request branches and event types; the optional secrets are passed through to the Lighthouse job.
+Call `.github/workflows/lighthouse.yml` from a pull-request and/or manual workflow. It checks out the PR head (or the selected commit for a manual run), installs Bun dependencies using the repository's `.nvmrc` and latest Bun, builds the project, and runs `bunx lhci autorun`. The caller controls the pull-request branches and event types; the optional secrets are passed through to the Lighthouse job.
 
 ```yaml
 name: Lighthouse CI
@@ -278,7 +278,7 @@ The NPM Release action handles semantic versioning and publishing private packag
 | Input | Description | Default | Required |
 |-------|-------------|---------|----------|
 | `package-manager` | Package manager: `bun`, `pnpm`, `npm`, | `bun` | No |
-| `node-version` | Exact Node.js version if no .nvmrc is present | `.nvmrc` | No |
+| `node-version` | Node.js version to use | `24` | No |
 | `registry` | Registry: `npm` or `github` | `github` | No |
 | `package-scope` | Package scope for GitHub registry (e.g., `@victory-sokolov`) | - | For GitHub |
 | `skip-version-check` | Skip version check before publishing | `false` | No |

@@ -1,23 +1,11 @@
 version: 2
-# Runtime pins (.nvmrc and .bun-version) are managed separately by Renovate.
-# Runtime vulnerability checks live in runtime-security.yml.
 updates:
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
       interval: 'weekly'
-    cooldown: &cooldown
+    cooldown:
       default-days: 7
       semver-major-days: 14
       semver-minor-days: 7
       semver-patch-days: 3
-  - package-ecosystem: 'bun'
-    directory: '/'
-    schedule:
-      interval: 'weekly'
-    cooldown: *cooldown
-  - package-ecosystem: 'uv'
-    directory: '/'
-    schedule:
-      interval: 'weekly'
-    cooldown: *cooldown

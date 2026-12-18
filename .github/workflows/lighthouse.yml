@@ -43,6 +43,7 @@ jobs:
         with:
           package-manager: bun
           node-version-file: .nvmrc
+          bun-version: latest
           ignore-scripts: 'false'
 
       - name: 🏗️ Build project

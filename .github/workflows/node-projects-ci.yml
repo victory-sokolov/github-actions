@@ -8,8 +8,8 @@ on:
         required: true
         type: string
       node-version:
-        description: 'Exact Node.js pin for callers without .nvmrc'
-        default: ''
+        description: 'Node.js version'
+        default: '24'
         type: string
 
 permissions:
@@ -28,21 +28,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve runtime versions
-        id: versions
-        uses: victory-sokolov/github-actions/.github/actions/runtime-versions@main
-        with:
-          node-version: ${{ inputs.node-version }}
-
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: ${{ steps.versions.outputs.node-version }}
+          node-version: ${{ inputs.node-version }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: ${{ steps.versions.outputs.bun-version }}
+          bun-version: '1.4.5'
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115

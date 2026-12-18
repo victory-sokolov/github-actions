@@ -39,13 +39,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Test runtime pin resolution
-        run: bash .github/actions/runtime-versions/test.sh
-
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version-file: .bun-version
+          bun-version: '1.4.5'
 
       - name: Test Node projects CI
-        run: bun test ./.github/actions/node-projects-ci/node-projects-ci.test.ts
+        run: bun test .github/actions/node-projects-ci/node-projects-ci.test.ts

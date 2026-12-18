@@ -46,9 +46,9 @@ Update interactively Git actions: `npx actions-up --include-branches -y`
 - **Purpose**: Reusable lefthook configuration for Node.js/Bun projects
 - **Usage**: See [hooks/lefthook/README.md](hooks/lefthook/README.md)
 
-## Runtime version management
+## Dependency updates
 
-See [Pinned Node.js and Bun runtimes](.github/actions/runtime-versions/README.md) for version files, security scans and Renovate updates.
+Use the [reusable Renovate workflow](.github/workflows/renovate.md) for Node.js, Bun, Python runtime and package updates. Dependabot manages GitHub Actions references.
 
 ## GitHub Actions Workflows
 

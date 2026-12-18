@@ -115,16 +115,10 @@ jobs:
           path: .visual-tools
           persist-credentials: false
 
-      - name: Resolve runtime versions
-        id: versions
-        uses: victory-sokolov/github-actions/.github/actions/runtime-versions@main
-        with:
-          require-bun: 'false'
-
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ steps.versions.outputs.node-version }}
+          node-version: 24
 
       - name: Install project dependencies
         run: ${{ inputs.install-command }}
@@ -210,7 +204,7 @@ jobs:
           path: .visual-tools
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ steps.versions.outputs.node-version }}
+          node-version: 24
       - name: Install project dependencies
         run: ${{ inputs.install-command }}
       - name: Install visual tooling
