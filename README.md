@@ -67,6 +67,23 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
   - Security auditing
 - **Inputs**: `package-manager` (pnpm/bun)
 
+#### `npm-publish.yml`
+- **Purpose**: Publish an npm package from a GitHub-hosted runner with provenance using npm trusted publishing
+- **Inputs**: `working-directory`, `node-version` (defaults to `24`; npm trusted publishing requires Node.js 24 or newer and npm 11.5.1 or newer)
+- **Requirements**: The caller must grant `id-token: write` and configure npm's trusted publisher for the caller repository and workflow file. No long-lived npm token is needed.
+- **Usage Example**:
+  ```yaml
+  jobs:
+    publish:
+      permissions:
+        contents: read
+        id-token: write
+      uses: victory-sokolov/github-actions/.github/workflows/npm-publish.yml@main
+      with:
+        working-directory: .
+        node-version: '24'
+  ```
+
 #### `playwright-e2e.yml`
 - **Purpose**: Run Playwright end-to-end tests
 - **Features**:
