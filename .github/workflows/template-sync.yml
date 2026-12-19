@@ -110,7 +110,7 @@ jobs:
 
       - name: Upstream read-only App token
         id: upstream-token
-        uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ inputs.app-id }}
           private-key: ${{ secrets.TEMPLATE_SYNC_APP_PRIVATE_KEY }}
@@ -179,7 +179,7 @@ jobs:
       - name: Downstream scoped write App token
         if: ${{ !inputs.dry-run }}
         id: downstream-token
-        uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ inputs.app-id }}
           private-key: ${{ secrets.TEMPLATE_SYNC_APP_PRIVATE_KEY }}
