@@ -1,5 +1,5 @@
 name: 'NPM Release'
-description: 'Reusable action for NPM package release with semantic versioning (private packages)'
+description: 'Reusable action for semantic versioning and publishing packages to npm or GitHub Packages'
 inputs:
   package-manager:
     description: 'Package manager (bun, npm, pnpm)'
@@ -17,6 +17,10 @@ inputs:
     description: 'Skip version check before publishing'
     required: false
     default: 'false'
+  npm-access:
+    description: 'Access level for npm registry publishes (public or restricted)'
+    required: false
+    default: 'restricted'
 runs:
   using: 'composite'
   steps:
@@ -54,7 +58,7 @@ runs:
             pnpm build
             ;;
           npm)
-            npm run build
+            npm run build --if-present
             ;;
         esac
       shell: bash
@@ -102,7 +106,12 @@ runs:
 
     - name: 📤 Publish to npm
       if: steps.registry.outputs.target == 'npm' && (inputs.skip-version-check != 'true' && steps.version-check.outputs.skip_publish != 'true')
-      run: npm publish --access restricted
+      run: |
+        case "$NPM_ACCESS" in
+          public|restricted) npm publish --access "$NPM_ACCESS" ;;
+          *) echo "::error::npm-access must be public or restricted"; exit 1 ;;
+        esac
       shell: bash
       env:
         NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
+        NPM_ACCESS: ${{ inputs.npm-access }}

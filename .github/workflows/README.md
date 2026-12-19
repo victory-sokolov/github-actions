@@ -275,7 +275,7 @@ jobs:
 
 ## 🚀 NPM Release Action
 
-The NPM Release action handles semantic versioning and publishing private packages to npm or GitHub Packages.
+The NPM Release action handles semantic versioning and publishing public or private packages to npm or GitHub Packages.
 
 ### 🔧 Configuration Options
 
@@ -286,6 +286,7 @@ The NPM Release action handles semantic versioning and publishing private packag
 | `registry` | Registry: `npm` or `github` | `github` | No |
 | `package-scope` | Package scope for GitHub registry (e.g., `@victory-sokolov`) | - | For GitHub |
 | `skip-version-check` | Skip version check before publishing | `false` | No |
+| `npm-access` | npm package access: `public` or `restricted` | `restricted` | No |
 
 ### 📋 Usage Examples
 
@@ -315,6 +316,7 @@ jobs:
         with:
           package-manager: npm
           registry: npm
+          npm-access: public
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -349,9 +351,9 @@ jobs:
 ### 🎯 How It Works
 
 1. **Setup**: Installs dependencies using the `node-deps-cache` action
-2. **Build**: Runs build step
+2. **Build**: Runs the build step (npm packages without a build script skip it)
 3. **Semantic Release**: Creates release with semantic-release
-4. **Publish**: Publishes private packages to npm or GitHub Packages (skips if version already exists)
+4. **Publish**: Publishes to npm or GitHub Packages (skips if version already exists)
 
 ### 🔒 Required Permissions
 
@@ -367,7 +369,7 @@ permissions:
 ### ⚠️ Requirements
 
 - `semantic-release` configured in your project
-- For npm: `NPM_TOKEN` secret must be set
+- For npm: `NPM_TOKEN` secret must be set; use `npm-access: public` for publicly installable scoped packages
 - For GitHub Packages: `package-scope` and `package-name` must be provided
 - Your `package.json` must have the correct scope for GitHub Packages
 
