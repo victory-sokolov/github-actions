@@ -161,9 +161,11 @@ jobs:
                   if [[ ! -e Dockerfile.preview.dockerignore && ! -L Dockerfile.preview.dockerignore ]]; then
                       fetch_missing dockerignore.example Dockerfile.preview.dockerignore
                       if [[ -f .dockerignore ]]; then
-                          printf '\n# Project exclusions\n' >> Dockerfile.preview.dockerignore
-                          cat .dockerignore >> Dockerfile.preview.dockerignore
-                          printf '\n# Mandatory preview credential exclusions\n**/.env*\n**/.npmrc\n**/*.pem\n**/*.key\n' >> Dockerfile.preview.dockerignore
+                          {
+                              printf '\n# Project exclusions\n'
+                              cat .dockerignore
+                              printf '\n# Mandatory preview credential exclusions\n**/.env*\n**/.npmrc\n**/*.pem\n**/*.key\n'
+                          } >> Dockerfile.preview.dockerignore
                       fi
                   elif [[ -L Dockerfile.preview.dockerignore || ! -f Dockerfile.preview.dockerignore ]]; then
                       echo "Invalid preview ignore file" >&2
