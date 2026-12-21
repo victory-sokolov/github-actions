@@ -55,4 +55,4 @@ jobs:
         run: bun test ./.github/actions/template-sync/template-sync.test.ts
 
       - name: Test Docker registry image size reporting
-        run: bash ./.github/actions/docker-image-size/test.sh
+        run: bun test ./.github/actions/docker-image-size/image-size.test.ts

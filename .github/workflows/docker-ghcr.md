@@ -12,3 +12,13 @@ Optional inputs:
 - `size_baseline_tag: stable` compares with an alternative existing tag instead of `latest`.
 
 If the baseline does not exist (first publish) or cannot be read, the new image size is shown without a percentage comparison. A reporting error never prevents the build, push or downstream deployment.
+
+## Run manually
+
+After logging into the registry if necessary, use the same standalone TypeScript utility:
+
+```sh
+bun .github/actions/docker-image-size/image-size.ts ghcr.io/victory-sokolov/llm-mobile:latest
+```
+
+It prints a JSON snapshot of the resolved digest and compressed layer bytes per platform. It uses Docker Buildx for authenticated registry inspection and does not download layers. The publishing workflow executes the same utility before and after the image is pushed, using Bun on the Actions runner only.

@@ -25,21 +25,12 @@ outputs:
 runs:
     using: composite
     steps:
-        - name: Inspect registry manifests
+        - name: Inspect registry and optionally write comparison
           id: inspect
           shell: bash
           env:
               IMAGE: ${{ inputs.image }}
               REFERENCE: ${{ inputs.reference }}
-          run: |
-              snapshot=$(bash "$GITHUB_ACTION_PATH/inspect.sh" "$IMAGE" "$REFERENCE")
-              echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
-
-        - name: Write image size comparison
-          if: inputs.baseline != ''
-          shell: bash
-          env:
               BASELINE: ${{ inputs.baseline }}
               BASELINE_LABEL: ${{ inputs.baseline-label }}
-              SNAPSHOT: ${{ steps.inspect.outputs.snapshot }}
-          run: bash "$GITHUB_ACTION_PATH/summary.sh" "$BASELINE" "$SNAPSHOT" "$BASELINE_LABEL" >> "$GITHUB_STEP_SUMMARY"
+          run: bun "$GITHUB_ACTION_PATH/image-size.ts" "$IMAGE" "$REFERENCE"
