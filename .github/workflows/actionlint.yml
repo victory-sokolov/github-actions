@@ -6,6 +6,7 @@ on:
       - '.github/workflows/**.yml'
       - '.github/workflows/**.yaml'
       - '.github/actions/**'
+      - '.github/scripts/renovate-config.test.ts'
 
 permissions:
   contents: read
@@ -46,6 +47,9 @@ jobs:
 
       - name: Test Node projects CI
         run: bun test ./.github/actions/node-projects-ci/node-projects-ci.test.ts
+
+      - name: Test Renovate Bun coverage
+        run: bun test ./.github/scripts/renovate-config.test.ts
 
       - name: Test template synchronization
         run: bun test ./.github/actions/template-sync/template-sync.test.ts

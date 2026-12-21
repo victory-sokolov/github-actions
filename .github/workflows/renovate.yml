@@ -34,10 +34,77 @@ jobs:
               "platform": "github",
               "onboarding": false,
               "requireConfig": "optional",
-              "extends": ["config:recommended"],
+              "extends": [
+                "config:recommended"
+              ],
               "enabledManagers": [
-                "nvm", "nodenv", "bun-version", "pyenv",
-                "npm", "bun", "pep621", "pip_requirements", "poetry", "pipenv", "pip-compile"
+                "nvm",
+                "nodenv",
+                "bun-version",
+                "pyenv",
+                "npm",
+                "bun",
+                "pep621",
+                "pip_requirements",
+                "poetry",
+                "pipenv",
+                "pip-compile",
+                "github-actions",
+                "dockerfile",
+                "docker-compose",
+                "custom.regex"
+              ],
+              "customManagers": [
+                {
+                  "customType": "regex",
+                  "managerFilePatterns": [
+                    "/(^|/)\\.github/(workflows|actions)/.*\\.ya?ml$/",
+                    "/(^|/)action\\.ya?ml$/"
+                  ],
+                  "matchStrings": [
+                    "(?:^|\\r?\\n)[ \\t]+bun[-_]version:[ \\t]*\\r?\\n(?:[ \\t]+(?:description|required|type):[^\\r\\n]*\\r?\\n)*[ \\t]+default:[ \\t]*[\"']?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?[ \\t]*(?:#[^\\r\\n]*)?(?:\\r?\\n|$)",
+                    "(?:^|\\r?\\n)[ \\t]+bun_version:[ \\t]*[\"']?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?[ \\t]*(?:#[^\\r\\n]*)?(?:\\r?\\n|$)",
+                    "(?:^|\\r?\\n)[ \\t]+bun-version:[ \\t]*[\"']?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?[ \\t]+#[ \\t]*renovate: bun[ \\t]*(?:\\r?\\n|$)"
+                  ],
+                  "depNameTemplate": "bun",
+                  "datasourceTemplate": "npm",
+                  "versioningTemplate": "npm"
+                }
+              ],
+              "packageRules": [
+                {
+                  "description": "Dependabot owns action references; only track Bun runtime dependencies in workflow and container files",
+                  "matchManagers": [
+                    "github-actions",
+                    "dockerfile",
+                    "docker-compose"
+                  ],
+                  "enabled": false
+                },
+                {
+                  "description": "Enable Bun runtime inputs and Bun images",
+                  "matchManagers": [
+                    "github-actions",
+                    "dockerfile",
+                    "docker-compose"
+                  ],
+                  "matchPackageNames": [
+                    "bun",
+                    "oven/bun",
+                    "docker.io/oven/bun"
+                  ],
+                  "enabled": true
+                },
+                {
+                  "description": "Group Bun runtime pins and Bun container images",
+                  "matchPackageNames": [
+                    "bun",
+                    "oven/bun",
+                    "docker.io/oven/bun"
+                  ],
+                  "groupName": "Bun runtime",
+                  "groupSlug": "bun-runtime"
+                }
               ],
               "automerge": false,
               "osvVulnerabilityAlerts": true
