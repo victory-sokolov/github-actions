@@ -1,0 +1,36 @@
+name: Docker registry image size
+description: Inspect compressed registry layers by platform and optionally report a comparison.
+
+inputs:
+    image:
+        description: Registry image repository without tag or digest
+        required: true
+    reference:
+        description: Tag or sha256 digest to inspect
+        required: true
+    baseline:
+        description: Optional previous snapshot JSON (enables the comparison report)
+        required: false
+        default: ''
+    baseline-label:
+        description: Previous comparison tag
+        required: false
+        default: latest
+
+outputs:
+    snapshot:
+        description: JSON containing the resolved digest and compressed layer bytes per platform
+        value: ${{ steps.inspect.outputs.snapshot }}
+
+runs:
+    using: composite
+    steps:
+        - name: Inspect registry and optionally write comparison
+          id: inspect
+          shell: bash
+          env:
+              IMAGE: ${{ inputs.image }}
+              REFERENCE: ${{ inputs.reference }}
+              BASELINE: ${{ inputs.baseline }}
+              BASELINE_LABEL: ${{ inputs.baseline-label }}
+          run: bun "$GITHUB_ACTION_PATH/image-size.ts" "$IMAGE" "$REFERENCE"
