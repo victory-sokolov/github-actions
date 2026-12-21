@@ -18,8 +18,13 @@ on:
         required: false
         default: true
         type: boolean
+      auto-merge-github-actions:
+        description: 'Include GitHub Actions updates in auto-merge'
+        required: false
+        default: false
+        type: boolean
       dependabot-actor:
-        description: 'GitHub actor to check for Dependabot'
+        description: 'Expected PR author and GitHub event actor'
         required: false
         default: 'dependabot[bot]'
         type: string
@@ -38,7 +43,7 @@ concurrency:
 
 jobs:
   auto-merge-dependabot-pr:
-    if: github.actor == inputs.dependabot-actor
+    if: github.actor == inputs.dependabot-actor && github.event.pull_request.user.login == inputs.dependabot-actor
     runs-on: ubuntu-latest
     env:
       PR_URL: ${{ github.event.pull_request.html_url }}
@@ -50,5 +55,8 @@ jobs:
         run: gh pr review --approve "$PR_URL"
 
       - name: Auto-merge Dependabot PR
-        if: ${{ !inputs.auto-merge-dev-deps || contains(github.event.pull_request.title, 'deps-dev') }}
+        if: >-
+          ${{ !inputs.auto-merge-dev-deps
+              || contains(github.event.pull_request.title, 'deps-dev')
+              || (inputs.auto-merge-github-actions && startsWith(github.event.pull_request.head.ref, 'dependabot/github_actions/')) }}
         run: gh pr merge --auto --${{ inputs.merge-strategy }} "$PR_URL"
