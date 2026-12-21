@@ -62,7 +62,7 @@ jobs:
 
 ### Lighthouse CI Workflow
 
-Call `.github/workflows/lighthouse.yml` from a pull-request and/or manual workflow. It checks out the PR head (or the selected commit for a manual run), installs Bun dependencies using the repository's `.nvmrc` and latest Bun, builds the project, and runs `bunx lhci autorun`. The caller controls the pull-request branches and event types; the optional secrets are passed through to the Lighthouse job.
+This workflow is reusable only (`workflow_call`). Call `.github/workflows/lighthouse.yml` from a pull-request and/or manual workflow in the consuming project. It does not run on pull requests in the shared GitHub Actions repository. It checks out the PR head (or the selected commit for a manual run), installs Bun dependencies using the repository's `.nvmrc` and project-declared Bun version, builds the project, and runs `bunx lhci autorun`. The caller controls the pull-request branches and event types; the optional secrets are passed through to the Lighthouse job.
 
 ```yaml
 name: Lighthouse CI

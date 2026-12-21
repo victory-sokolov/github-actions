@@ -7,18 +7,6 @@ on:
         required: false
       LHCI_GITHUB_APP_TOKEN:
         required: false
-  pull_request:
-    branches: [main, master]
-    types: [opened, reopened, synchronize, labeled]
-    paths:
-      - '**/*.html'
-      - '**/*.css'
-      - '**/*.js'
-      - '**/*.ts'
-      - '**/*.jsx'
-      - '**/*.tsx'
-      - 'package.json'
-      - '.lhci/**'
 
 permissions:
   contents: read
