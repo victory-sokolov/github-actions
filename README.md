@@ -165,7 +165,7 @@ jobs:
 
 #### `lighthouse.yml`
 - **Purpose**: Performance testing with Lighthouse CI
-- **Trigger**: PR events on main/master
+- **Trigger**: Reusable workflow (`workflow_call`) only; consuming repositories define PR and manual triggers
 
 #### `merge-schedule.yml`
 - **Purpose**: Scheduled merging of pull requests

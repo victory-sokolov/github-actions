@@ -3,6 +3,7 @@
  *
  * Usage: bun image-size.ts ghcr.io/owner/image[:tag|@sha256:digest]
  * Also accepts separate image and tag/digest arguments for CI.
+ * Pass --json to print the raw byte-count snapshot instead of a readable report.
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
@@ -163,8 +164,32 @@ export function inspectImage(
     return snapshot;
 }
 
-function mib(bytes: number | undefined): string {
-    return bytes === undefined ? '—' : (bytes / (1024 ** 2)).toFixed(1);
+export function formatBytes(bytes: number | undefined): string {
+    if (bytes === undefined) {
+        return '—';
+    }
+
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+    let size = Math.abs(bytes);
+    let unit = 0;
+
+    while (size >= 1000 && unit < units.length - 1) {
+        size /= 1000;
+        unit += 1;
+    }
+
+    const sign = bytes < 0 ? '-' : '';
+    return `${sign}${size.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+export function renderSnapshot(snapshot: Snapshot): string {
+    const platforms = Object.keys(snapshot.sizes).sort();
+
+    return [
+        `Digest: ${snapshot.digest ?? 'unavailable'}`,
+        ...platforms.map(platform => `${platform}: ${formatBytes(snapshot.sizes[platform])}`),
+        ...(platforms.length === 0 ? ['Image size unavailable'] : []),
+    ].join('\n');
 }
 
 function change(oldSize: number | undefined, newSize: number | undefined): string {
@@ -189,7 +214,7 @@ export function renderComparison(previous: Snapshot, current: Snapshot, label = 
             ? undefined
             : newSize - oldSize;
 
-        return `| ${platform} | ${mib(oldSize)} | ${mib(newSize)} | ${mib(difference)} | ${change(oldSize, newSize)} |`;
+        return `| ${platform} | ${formatBytes(oldSize)} | ${formatBytes(newSize)} | ${formatBytes(difference)} | ${change(oldSize, newSize)} |`;
     });
 
     return [
@@ -199,20 +224,22 @@ export function renderComparison(previous: Snapshot, current: Snapshot, label = 
         '',
         `Published: \`${current.digest ?? 'unavailable'}\``,
         '',
-        '| Platform | Previous (MiB) | Published (MiB) | Difference (MiB) | Change |',
+        '| Platform | Previous size | Published size | Difference | Change |',
         '| --- | ---: | ---: | ---: | --- |',
         ...rows,
         '',
-        'Sizes are the sum of compressed registry layer descriptor bytes per platform. Excludes manifests, config blobs, attestations and shared-layer deduplication across platforms. Cached pulls may transfer less; unpacked disk usage is different.',
+        'Sizes use decimal units (1 KB = 1,000 bytes) and are the sum of compressed registry layer descriptor bytes per platform. Excludes manifests, config blobs, attestations and shared-layer deduplication across platforms. Cached pulls may transfer less; unpacked disk usage is different.',
         '',
     ].join('\n');
 }
 
 function main(): void {
-    const [imageArgument, refArgument] = process.argv.slice(2);
+    const args = process.argv.slice(2);
+    const jsonOnly = args.includes('--json');
+    const [imageArgument, refArgument] = args.filter(arg => arg !== '--json');
 
     if (!imageArgument) {
-        throw new Error('Usage: bun image-size.ts <image> [tag-or-digest]');
+        throw new Error('Usage: bun image-size.ts <image> [tag-or-digest] [--json]');
     }
 
     const [image, reference] = parseReference(imageArgument, refArgument);
@@ -231,7 +258,7 @@ function main(): void {
         );
     }
 
-    console.log(json);
+    console.log(jsonOnly ? json : renderSnapshot(snapshot));
 }
 
 if (import.meta.main) {
