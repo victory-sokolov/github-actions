@@ -29,6 +29,10 @@ inputs:
     description: 'Package scope for GitHub Packages (defaults to repository owner)'
     required: false
     default: ''
+  publish-token:
+    description: 'Optional GitHub Packages token for package-version mode (required for a different owner scope)'
+    required: false
+    default: ''
   npm-access:
     description: 'Access level for npm registry publishes (public or restricted)'
     required: false
@@ -168,12 +172,18 @@ runs:
       if: inputs.release-mode == 'package-version'
       shell: bash
       env:
-        NODE_AUTH_TOKEN: ${{ github.token }}
+        NODE_AUTH_TOKEN: ${{ inputs.publish-token || github.token }}
+        CROSS_SCOPE_AUTHORIZED: ${{ inputs.publish-token != '' || inputs.package-scope == '' || inputs.package-scope == format('@{0}', github.repository_owner) }}
         SKIP_VERSION_CHECK: ${{ inputs.skip-version-check }}
         PACKAGE_SCOPE: ${{ inputs.package-scope || format('@{0}', github.repository_owner) }}
       run: |
         set -euo pipefail
         REGISTRY=https://npm.pkg.github.com
+        if [ "$CROSS_SCOPE_AUTHORIZED" != true ]; then
+          echo "::error::Publishing to another owner scope requires publish-token with access to that namespace"
+          exit 1
+        fi
+
         NAME=$(node -p "require('./package.json').name")
         VERSION=$(node -p "require('./package.json').version")
         if [[ "$NAME" != "$PACKAGE_SCOPE/"* ]]; then
