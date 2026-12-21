@@ -66,10 +66,10 @@ on:
                 type: string
                 default: infra
             bun_version:
-                description: Bun version used for deployment tooling.
+                description: Optional Bun version override; by default resolve from deployment project files.
                 required: false
                 type: string
-                default: latest
+                default: ''
             pulumi_stack:
                 description: Pulumi stack to deploy.
                 required: false
@@ -175,10 +175,10 @@ on:
                 type: string
                 default: infra
             bun_version:
-                description: Bun version used for deployment tooling.
+                description: Optional Bun version override; by default resolve from deployment project files.
                 required: false
                 type: string
-                default: latest
+                default: ''
             pulumi_stack:
                 description: Pulumi stack to deploy.
                 required: false
@@ -429,6 +429,11 @@ jobs:
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
                   bun-version: ${{ inputs.bun_version }}
+                  bun-version-file: >-
+                    ${{ hashFiles(format('{0}/.bun-version', inputs.deploy_working_directory)) != '' && format('{0}/.bun-version', inputs.deploy_working_directory) ||
+                    hashFiles('.bun-version') != '' && '.bun-version' ||
+                    hashFiles(format('{0}/package.json', inputs.deploy_working_directory)) != '' && format('{0}/package.json', inputs.deploy_working_directory) ||
+                    '' }}
 
             - name: Setup Pulumi
               uses: pulumi/setup-pulumi@b374ceb6168550de27c6eba92e01c1a774040e11 # v2.0.0
