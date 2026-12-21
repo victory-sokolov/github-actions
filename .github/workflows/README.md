@@ -94,13 +94,12 @@ on:
 
 jobs:
   auto-merge-dependabot:
-    uses: victory-sokolov/github-actions/.github/workflows/auto-merge-dependabot-pr.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: victory-sokolov/github-actions/.github/workflows/dependabot.yml@main
     with:
-      merge-strategy: 'squash'
-      require-approval: true
-      auto-merge-dev-deps: true
-    secrets:
-      github-token: ${{ secrets.GITHUB_TOKEN }}
+      auto-merge-github-actions: true
 ```
 
 ### Hetzner Deployment Workflow
@@ -175,7 +174,8 @@ Automatically approves and merges Dependabot PRs based on configurable criteria.
 | `merge-strategy` | Merge strategy: `merge`, `squash`, or `rebase` | `merge` | No |
 | `require-approval` | Whether to approve the PR before merging | `true` | No |
 | `auto-merge-dev-deps` | Only auto-merge dev dependencies | `true` | No |
-| `dependabot-actor` | GitHub actor to check for Dependabot | `dependabot[bot]` | No |
+| `auto-merge-github-actions` | Also auto-merge GitHub Actions updates with the default `dependabot/github_actions/` branch prefix | `false` | No |
+| `dependabot-actor` | Expected PR author and GitHub event actor | `dependabot[bot]` | No |
 | `github-token` | GitHub token for PR operations | `${{ github.token }}` | No |
 
 ### 📋 Usage Examples
@@ -184,14 +184,14 @@ Automatically approves and merges Dependabot PRs based on configurable criteria.
 ```yaml
 jobs:
   auto-merge-dependabot:
-    uses: victory-sokolov/github-actions/.github/workflows/auto-merge-dependabot-pr.yml@main
+    uses: victory-sokolov/github-actions/.github/workflows/dependabot.yml@main
 ```
 
 #### Advanced Configuration
 ```yaml
 jobs:
   auto-merge-dependabot:
-    uses: victory-sokolov/github-actions/.github/workflows/auto-merge-dependabot-pr.yml@main
+    uses: victory-sokolov/github-actions/.github/workflows/dependabot.yml@main
     with:
       merge-strategy: 'squash'
       require-approval: true
@@ -204,7 +204,7 @@ jobs:
 ```yaml
 jobs:
   auto-merge-dependabot:
-    uses: victory-sokolov/github-actions/.github/workflows/auto-merge-dependabot-pr.yml@main
+    uses: victory-sokolov/github-actions/.github/workflows/dependabot.yml@main
     with:
       merge-strategy: 'merge'
       require-approval: true
@@ -222,9 +222,9 @@ permissions:
 
 ### 🎯 How It Works
 
-1. **Actor Check**: Verifies the PR was created by Dependabot
+1. **Actor Check**: Verifies Dependabot authored the PR and triggered the event
 2. **Approval**: Optionally approves the PR (if `require-approval: true`)
-3. **Filtering**: Optionally filters for dev dependencies only
+3. **Filtering**: Matches `deps-dev` PR titles by default and includes GitHub Actions updates when enabled
 4. **Auto-merge**: Enables auto-merge with specified strategy
 
 ### ⚠️ Important Notes
