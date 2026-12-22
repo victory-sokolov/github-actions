@@ -1,6 +1,23 @@
 # NPM release action
 
-The default `release-mode: semantic` retains Semantic Release and the existing build workflow.
+The default `release-mode: semantic` retains Semantic Release and the existing build workflow. Projects that already publish using the Semantic Release npm and GitHub plugins can pass `skip-version-check: 'true'` to avoid a second publish. For source-only packages, `skip-build: 'true'` skips the build but still installs dependencies in semantic mode.
+
+For GitHub Packages in semantic mode, configure `registry: github`, the package scope, and `publish-token` for cross-owner publication. The action passes the registry token as both `NPM_TOKEN` and `NODE_AUTH_TOKEN`; GitHub releases and tags still use the repository's `GITHUB_TOKEN`.
+
+```yaml
+- uses: victory-sokolov/github-actions/.github/actions/npm-release@main
+  with:
+    package-manager: bun
+    node-version: '26'
+    registry: github
+    release-mode: semantic
+    package-scope: '@scope'
+    publish-token: ${{ secrets.GH_PACKAGES_TOKEN }}
+    skip-build: 'true'
+    skip-version-check: 'true'
+```
+
+The example requires `contents: write` in the caller, a restricted GitHub Packages manifest, and the Semantic Release npm and GitHub plugins. Grant `packages: write` if publishing with the same-owner repository token.
 
 For a source-only CLI whose version is maintained in package.json, use:
 
@@ -23,4 +40,4 @@ jobs:
 
 The example assumes a successful `verify` job. Package-version mode uses the manifest version (no tag generation or Semantic Release), checks that exact version in GitHub Packages, and skips existing versions. It publishes only to GitHub Packages with restricted access using the repository's built-in token by default. It never falls back to npmjs.org. The package must have a scoped name, omit `private: true`, and declare its repository and GitHub registry in `publishConfig`. New packages are private by default; check the package's visibility and access after its first publication.
 
-`skip-build: 'true'` also skips dependency installation; only use it for source-only packages whose packed files require no generated artifacts. Otherwise the existing dependency installation and build steps run. `package-scope` defaults to the repository owner's scope. For a scope owned by another GitHub account or organization, explicitly set `package-scope` and provide `publish-token: ${{ secrets.GH_PACKAGES_TOKEN }}` from a PAT (classic) with `write:packages` and permission to publish in that namespace. The token is used only in the package-version publishing step; a cross-owner scope without an explicit token is rejected. Bump package.json's version for each new publication. Serialize publishing jobs for the same package and run only on trusted refs after CI passes.
+In package-version mode, `skip-build: 'true'` also skips dependency installation; only use it for source-only packages whose packed files require no generated artifacts. Otherwise the existing dependency installation and build steps run. `package-scope` defaults to the repository owner's scope. For a scope owned by another GitHub account or organization, explicitly set `package-scope` and provide `publish-token: ${{ secrets.GH_PACKAGES_TOKEN }}` from a PAT (classic) with `write:packages` and permission to publish in that namespace. A cross-owner scope without an explicit token is rejected. Bump package.json's version for each new publication. Serialize publishing jobs for the same package and run only on trusted refs after CI passes.
