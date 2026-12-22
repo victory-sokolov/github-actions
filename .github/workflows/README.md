@@ -275,18 +275,7 @@ jobs:
 
 ## 🚀 NPM Release Action
 
-The NPM Release action handles semantic versioning and publishing public or private packages to npm or GitHub Packages.
-
-### 🔧 Configuration Options
-
-| Input | Description | Default | Required |
-|-------|-------------|---------|----------|
-| `package-manager` | Package manager: `bun`, `pnpm`, `npm`, | `bun` | No |
-| `node-version` | Node.js version to use | `24` | No |
-| `registry` | Registry: `npm` or `github` | `github` | No |
-| `package-scope` | Package scope for GitHub registry (e.g., `@victory-sokolov`) | - | For GitHub |
-| `skip-version-check` | Skip version check before publishing | `false` | No |
-| `npm-access` | npm package access: `public` or `restricted` | `restricted` | No |
+The NPM Release action supports Semantic Release and publication of a version declared in package.json to GitHub Packages. See the [npm-release action guide](../actions/npm-release/README.md) for mode selection, tokens, and migration from the earlier follow-up publish.
 
 ### 📋 Usage Examples
 
@@ -305,6 +294,7 @@ on:
 
 jobs:
   release:
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -316,7 +306,6 @@ jobs:
         with:
           package-manager: npm
           registry: npm
-          npm-access: public
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -353,7 +342,7 @@ jobs:
 1. **Setup**: Installs dependencies using the `node-deps-cache` action
 2. **Build**: Runs the build step (npm packages without a build script skip it)
 3. **Semantic Release**: Creates release with semantic-release
-4. **Publish**: Publishes to npm or GitHub Packages (skips if version already exists)
+4. **Publish**: Semantic Release publishes through the configured plugins by default. Action-managed publishing checks the exact version before upload.
 
 ### 🔒 Required Permissions
 
@@ -369,8 +358,7 @@ permissions:
 ### ⚠️ Requirements
 
 - `semantic-release` configured in your project
-- For npm: `NPM_TOKEN` secret must be set; use `npm-access: public` for publicly installable scoped packages
-- For GitHub Packages: `package-scope` and `package-name` must be provided
+- For npm with token authentication, pass `NPM_TOKEN`. Set public access in your publishing configuration for publicly installable scoped packages.
 - Your `package.json` must have the correct scope for GitHub Packages
 
 ## 📋 Drizzle ORM Workflow Details

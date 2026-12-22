@@ -62,6 +62,6 @@ jobs:
           mode: firewall-free
 
       - name: Install and verify each project
-        uses: victory-sokolov/github-actions/.github/actions/node-projects-ci@main
+        uses: $/.github/actions/node-projects-ci
         with:
           projects: ${{ inputs.projects }}

@@ -27,7 +27,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: 📦 Setup dependencies with cache
-        uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
+        uses: $/.github/actions/node-deps-cache
         with:
           package-manager: bun
           node-version-file: .nvmrc

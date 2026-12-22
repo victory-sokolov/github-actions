@@ -59,22 +59,23 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
 #### `node-ci.yml`
 - **Purpose**: Comprehensive CI pipeline for Node.js projects
 - **Features**:
-  - Supports pnpm and bun package managers
+  - Supports Bun, pnpm, npm, and lockfile-based package manager detection
   - Environment setup with Node.js version detection
   - Code quality checks (linting, formatting, type checking)
   - Testing with coverage reports
-  - Build process with artifact uploads
+  - Optional build and coverage artifact upload
   - Security auditing
-- **Inputs**: `package-manager` (pnpm/bun)
+- **Inputs**: `package-manager` (bun, pnpm, npm, auto)
 
 #### `playwright-e2e.yml`
 - **Purpose**: Run Playwright end-to-end tests
 - **Features**:
   - Node.js environment setup
-  - Automatic Playwright browser installation
+  - Browser installation from the project’s locked Playwright version
   - Configurable test commands
   - Test report artifact upload
-- **Inputs**: `node-version`, `playwright-version`, `test-command`, `working-directory`
+- **Inputs**: `node-version`, `playwright-version` (optional version check), `browser`, `cache-browsers`, `test-command`, `package-manager`, `working-directory`
+- **Browser caching**: Defaults to off. To measure it on your runners, compare the browser setup duration with `cache-browsers: false` and two runs with `cache-browsers: true` so one can restore a warm cache.
 - **Usage Example**:
   ```yaml
   jobs:
@@ -82,6 +83,8 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
       uses: your-org/github-actions/.github/workflows/playwright-e2e.yml@main
       with:
         node-version: '20'
+        package-manager: npm
+        browser: chromium
         test-command: 'npm run test:e2e'
         working-directory: './e2e'
   ```

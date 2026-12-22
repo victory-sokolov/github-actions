@@ -164,7 +164,7 @@ jobs:
           bun-version: '1.4.5'
 
       - name: Plan synchronization
-        uses: victory-sokolov/github-actions/.github/actions/template-sync@main
+        uses: $/.github/actions/template-sync
         with:
           mode: plan
           target: downstream
@@ -188,7 +188,7 @@ jobs:
 
       - name: Open or update review PR
         if: ${{ !inputs.dry-run }}
-        uses: victory-sokolov/github-actions/.github/actions/template-sync@main
+        uses: $/.github/actions/template-sync
         with:
           mode: publish
           target: downstream

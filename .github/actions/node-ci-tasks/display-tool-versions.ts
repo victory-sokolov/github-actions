@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const TOOLS: Record<string, string> = {
@@ -31,9 +31,9 @@ const TOOLS: Record<string, string> = {
 
 const [packageManager = 'bun', typosVersion = ''] = process.argv.slice(2);
 
-const run = (cmd: string) => {
+const version = (command: string) => {
     try {
-        return execSync(cmd, { encoding: 'utf8' }).trim();
+        return execFileSync(command, ['--version'], { encoding: 'utf8' }).trim();
     } catch {
         return 'not found';
     }
@@ -41,8 +41,8 @@ const run = (cmd: string) => {
 
 const print = (label: string, value: string) => console.log(`  ${label.padEnd(20)}${value}`);
 
-print('Node.js', run('node --version'));
-print(packageManager, run(`${packageManager} --version`));
+print('Node.js', version('node'));
+print(packageManager, version(packageManager));
 print('typos', typosVersion);
 
 try {

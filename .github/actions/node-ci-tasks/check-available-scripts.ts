@@ -1,6 +1,11 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
 const SCRIPTS = ['lint', 'format:check', 'typecheck', 'test', 'test:coverage', 'build', 'fallow', 'jscpd', 'knip', 'audit'] as const;
+const packageManager = process.env.PACKAGE_MANAGER ?? 'bun';
+if (!['bun', 'pnpm', 'npm'].includes(packageManager)) {
+    console.error(`::error::Unsupported package manager: ${packageManager}`);
+    process.exit(1);
+}
 const githubOutput = process.env.GITHUB_OUTPUT;
 
 function writeOutput(line: string) {

@@ -12,67 +12,12 @@ inputs:
     default: 'false'
 
 runs:
-  using: "composite"
+  using: composite
   steps:
-    - name: 🔍 Check available scripts
-      id: scripts
-      shell: bash
-      run: |
-        curl -sfL "https://raw.githubusercontent.com/victory-sokolov/github-actions/main/.github/scripts/check-available-scripts.ts" -o /tmp/check-available-scripts.ts
-        node --experimental-strip-types /tmp/check-available-scripts.ts
-
-    - name: 🔍 Run lint
-      if: steps.scripts.outputs.build == 'true' && inputs.skip-build != 'true'
-      shell: bash
-      env:
-        PACKAGE_MANAGER: ${{ inputs.package-manager }}
-        TURBO_FILTER: ${{ inputs.turbo-filter }}
-      run: bash "$GITHUB_ACTION_PATH/run-task.sh" lint
-
-    - name: 🔐 Run typecheck
-      if: steps.scripts.outputs.typecheck == 'true'
-      shell: bash
-      env:
-        PACKAGE_MANAGER: ${{ inputs.package-manager }}
-        TURBO_FILTER: ${{ inputs.turbo-filter }}
-      run: bash "$GITHUB_ACTION_PATH/run-task.sh" typecheck
-
-    - name: 🔍 Check for duplicate code
-      if: steps.scripts.outputs.jscpd == 'true'
-      shell: bash
-      env:
-        PACKAGE_MANAGER: ${{ inputs.package-manager }}
-        TURBO_FILTER: ${{ inputs.turbo-filter }}
-      run: bash "$GITHUB_ACTION_PATH/run-task.sh" jscpd
-
-    - name: 🧪 Run tests
-      if: steps.scripts.outputs.test == 'true'
-      shell: bash
-      env:
-        PACKAGE_MANAGER: ${{ inputs.package-manager }}
-        TURBO_FILTER: ${{ inputs.turbo-filter }}
-      run: bash "$GITHUB_ACTION_PATH/run-task.sh" test:coverage
-
-    - name: ✅ Check formatting
-      if: steps.scripts.outputs.format_check == 'true'
-      shell: bash
-      env:
-        PACKAGE_MANAGER: ${{ inputs.package-manager }}
-        TURBO_FILTER: ${{ inputs.turbo-filter }}
-      run: bash "$GITHUB_ACTION_PATH/run-task.sh" format:check
-
-    - name: ✅ Run Knip
-      if: steps.scripts.outputs.knip == 'true'
-      shell: bash
-      env:
-        PACKAGE_MANAGER: ${{ inputs.package-manager }}
-        TURBO_FILTER: ${{ inputs.turbo-filter }}
-      run: bash "$GITHUB_ACTION_PATH/run-task.sh" knip
-
-    - name: 🔒 Run security audit
-      if: steps.scripts.outputs.audit == 'true'
-      shell: bash
-      env:
-        PACKAGE_MANAGER: ${{ inputs.package-manager }}
-        TURBO_FILTER: ${{ inputs.turbo-filter }}
-      run: bash "$GITHUB_ACTION_PATH/run-task.sh" audit
+    - uses: $/.github/actions/node-ci-tasks
+      with:
+        package-manager: ${{ inputs.package-manager }}
+        use-turbo: 'true'
+        turbo-filter: ${{ inputs.turbo-filter }}
+        skip-build: ${{ inputs.skip-build }}
+        run-fallow: 'false'
