@@ -1,0 +1,23 @@
+{
+    "name": "github-actions",
+    "version": "0.0.0",
+    "private": true,
+    "packageManager": "bun@1.4.5",
+    "scripts": {
+        "release": "semantic-release",
+        "release:dry": "semantic-release --dry-run",
+        "prepare": "lefthook install"
+    },
+    "devDependencies": {
+        "@commitlint/cli": "21.3.0",
+        "@commitlint/config-conventional": "21.3.0",
+        "@semantic-release/changelog": "8.0.0",
+        "@semantic-release/commit-analyzer": "14.0.0",
+        "@semantic-release/git": "12.0.0",
+        "@semantic-release/github": "13.0.2",
+        "@semantic-release/npm": "14.0.1",
+        "@semantic-release/release-notes-generator": "15.0.1",
+        "lefthook": "2.3.3",
+        "semantic-release": "26.0.3"
+    }
+}
