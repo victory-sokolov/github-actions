@@ -175,28 +175,6 @@ jobs:
 - **Purpose**: Automated private NPM package releases
 - **Trigger**: After successful CI workflow
 
-For source-only GitHub Packages projects whose semantic-release configuration includes the npm and GitHub plugins, opt into one verified publication (no second npm publish):
-
-```yaml
-- uses: victory-sokolov/github-actions/.github/actions/npm-release@main
-  with:
-    package-manager: bun
-    node-version: '26'
-    registry: github
-    release-mode: semantic
-    semantic-publish: 'true'
-    package-scope: '@scope'
-    publish-token: ${{ secrets.GH_PACKAGES_TOKEN }}
-    skip-build: 'true'
-    expected-main-sha: ${{ github.event.workflow_run.head_sha || github.sha }}
-```
-
-Grant the caller job `contents: write` and, for same-owner publication using the automatic token, `packages: write`. Cross-owner publication requires a classic PAT with read/write package access to the configured scope. This mode requires stable `v<version>` tags, a restricted GitHub Packages manifest, and semantic-release's npm and GitHub plugins. The exact version and nonempty GitHub release notes are checked before advancing an existing tagged version and after semantic-release. `skip-build` still installs dependencies in semantic mode.
-
-For an incomplete current release, pass `recover-version: '1.0.0'` (the current stable manifest version). Recovery requires `semantic-publish: 'true'` and `skip-build: 'true'`, validates the tagged source, publishes only a missing exact version, and creates or fills missing GitHub release notes from the tagged CHANGELOG.md. Existing tags and notes are preserved. Recovery does not build artifacts and is intended for source-only packages. `expected-main-sha` is optional and rejects stale main commits. Existing legacy semantic and package-version consumers retain their default release behavior.
-
-Run the shared verification tests with `bun test .github/actions/npm-release/release-package.test.ts`.
-
 #### `postgres-service.yml`
 - **Purpose**: CI with PostgreSQL service
 - **Trigger**: Manual dispatch (can be configured for push/PR)
