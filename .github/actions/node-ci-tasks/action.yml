@@ -48,7 +48,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
-      run: node "$GITHUB_ACTION_PATH/check-available-scripts.ts"
+      run: node "$GITHUB_ACTION_PATH/check-available-scripts.cjs"
 
     - name: Display tool versions
       if: inputs.typos-version != ''
@@ -57,7 +57,7 @@ runs:
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
         TYPOS_VERSION: ${{ inputs.typos-version }}
-      run: node "$GITHUB_ACTION_PATH/display-tool-versions.ts" "$PACKAGE_MANAGER" "$TYPOS_VERSION"
+      run: node "$GITHUB_ACTION_PATH/display-tool-versions.cjs" "$PACKAGE_MANAGER" "$TYPOS_VERSION"
 
     - name: Run lint
       if: steps.scripts.outputs.lint == 'true'
