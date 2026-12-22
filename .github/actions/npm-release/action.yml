@@ -22,7 +22,7 @@ inputs:
     required: false
     default: 'semantic'
   skip-build:
-    description: 'Skip dependency installation and build for source-only package-version releases'
+    description: 'Skip build; package-version also skips dependency installation'
     required: false
     default: 'false'
   package-scope:
@@ -30,7 +30,19 @@ inputs:
     required: false
     default: ''
   publish-token:
-    description: 'Optional GitHub Packages token for package-version mode (required for a different owner scope)'
+    description: 'Optional GitHub Packages token (required for a different owner scope)'
+    required: false
+    default: ''
+  semantic-publish:
+    description: 'Let semantic-release publish via its own npm/GitHub plugins, and verify package and release notes (GitHub only)'
+    required: false
+    default: 'false'
+  recover-version:
+    description: 'Recover the current tagged stable version without moving its tag (semantic-publish, source-only)'
+    required: false
+    default: ''
+  expected-main-sha:
+    description: 'Optional verified main commit SHA; fail if main has advanced'
     required: false
     default: ''
   npm-access:
@@ -46,14 +58,12 @@ runs:
         RELEASE_MODE: ${{ inputs.release-mode }}
         REGISTRY: ${{ inputs.registry }}
         SKIP_BUILD: ${{ inputs.skip-build }}
+        SEMANTIC_PUBLISH: ${{ inputs.semantic-publish }}
+        RECOVER_VERSION: ${{ inputs.recover-version }}
+        CROSS_SCOPE_AUTHORIZED: ${{ inputs.publish-token != '' || inputs.package-scope == '' || inputs.package-scope == format('@{0}', github.repository_owner) }}
       run: |
         case "$RELEASE_MODE" in
-          semantic)
-            if [ "$SKIP_BUILD" = true ]; then
-              echo "::error::skip-build requires package-version mode"
-              exit 1
-            fi
-            ;;
+          semantic) ;;
           package-version)
             if [ "$REGISTRY" != github ]; then
               echo "::error::package-version mode requires registry: github"
@@ -63,14 +73,41 @@ runs:
           *) echo "::error::Unknown release mode"; exit 1 ;;
         esac
 
+        if [ "$REGISTRY" = github ] && [ "$CROSS_SCOPE_AUTHORIZED" != true ]; then
+          echo "::error::Publishing to another owner scope requires publish-token"
+          exit 1
+        fi
+
+        if [ "$SEMANTIC_PUBLISH" = true ] && { [ "$RELEASE_MODE" != semantic ] || [ "$REGISTRY" != github ]; }; then
+          echo "::error::semantic-publish requires semantic mode and GitHub Packages"
+          exit 1
+        fi
+
+        if [ -n "$RECOVER_VERSION" ] && { [ "$SEMANTIC_PUBLISH" != true ] || [ "$SKIP_BUILD" != true ]; }; then
+          echo "::error::Recovery requires semantic-publish and skip-build"
+          exit 1
+        fi
+
     - name: 🔄 Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        ref: ${{ inputs.expected-main-sha != '' && 'main' || '' }}
         persist-credentials: ${{ inputs.release-mode == 'semantic' }}
 
+    - name: Check verified main commit
+      if: inputs.expected-main-sha != ''
+      shell: bash
+      env:
+        EXPECTED_HEAD: ${{ inputs.expected-main-sha }}
+      run: |
+        if [ "$(git rev-parse HEAD)" != "$EXPECTED_HEAD" ]; then
+          echo "::error::Main advanced since verification; run Release again."
+          exit 1
+        fi
+
     - name: 📦 Setup dependencies and cache
-      if: inputs.skip-build != 'true'
+      if: inputs.skip-build != 'true' || inputs.release-mode == 'semantic'
       id: node-deps-cache
       uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
       with:
@@ -80,7 +117,7 @@ runs:
         scope: ${{ inputs.package-scope || format('@{0}', github.repository_owner) }}
 
     - name: Setup Node.js for source package
-      if: inputs.skip-build == 'true'
+      if: inputs.skip-build == 'true' && inputs.release-mode == 'package-version'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version }}
@@ -113,16 +150,87 @@ runs:
         esac
       shell: bash
 
+    - name: Validate tagged source for recovery
+      if: inputs.recover-version != ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.recover-version }}
+        PM: ${{ steps.node-deps-cache.outputs.package-manager }}
+      run: |
+        if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ "$VERSION" != "$(node -p "require('./package.json').version")" ]; then
+          echo "::error::Only the current stable manifest version may be recovered."
+          exit 1
+        fi
+        tag="refs/tags/v$VERSION"
+        git merge-base --is-ancestor "$tag" HEAD
+        release_dir="$(mktemp -d "$RUNNER_TEMP/npm-release.XXXXXX")"
+        git worktree add --detach "$release_dir" "$tag"
+        echo "NPM_RELEASE_RECOVERY_DIR=$release_dir" >> "$GITHUB_ENV"
+        cd "$release_dir"
+        if [ "$VERSION" != "$(node -p "require('./package.json').version")" ]; then
+          echo "::error::Tag and manifest versions do not match."
+          exit 1
+        fi
+        case "$PM" in
+          bun|pnpm) sfw "$PM" install --frozen-lockfile --ignore-scripts ;;
+          npm) sfw npm ci --ignore-scripts ;;
+          *) exit 1 ;;
+        esac
+        for script in format:check lint typecheck test; do
+          if node -e 'process.exit(require("./package.json").scripts?.[process.argv[1]] ? 0 : 1)' "$script"; then
+            "$PM" run "$script"
+          fi
+        done
+
+    - name: Release and verify semantic publication
+      if: inputs.semantic-publish == 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ github.token }}
+        NPM_TOKEN: ${{ inputs.publish-token || github.token }}
+        NODE_AUTH_TOKEN: ${{ inputs.publish-token || github.token }}
+        PACKAGE_SCOPE: ${{ inputs.package-scope || format('@{0}', github.repository_owner) }}
+        EXPECTED_HEAD: ${{ inputs.expected-main-sha }}
+        VERSION: ${{ inputs.recover-version }}
+      run: |
+        if [ -n "$EXPECTED_HEAD" ]; then
+          latest_main=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [ "$latest_main" != "$EXPECTED_HEAD" ]; then
+            echo "::error::Main advanced since verification; run Release again."
+            exit 1
+          fi
+        fi
+
+        helper="$GITHUB_ACTION_PATH/release-package.ts"
+        if [ -n "$VERSION" ]; then
+          node "$helper" recover "$NPM_RELEASE_RECOVERY_DIR"
+        else
+          node "$helper" preflight
+          npx --no-install semantic-release
+          node "$helper" verify
+        fi
+        echo "Package and GitHub release verified." >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Clean recovery worktree
+      if: always() && inputs.recover-version != ''
+      shell: bash
+      run: |
+        if [ -n "${NPM_RELEASE_RECOVERY_DIR:-}" ]; then
+          git worktree remove --force "$NPM_RELEASE_RECOVERY_DIR"
+        fi
+
     - name: 🚀 Release
-      if: inputs.release-mode == 'semantic'
+      if: inputs.release-mode == 'semantic' && inputs.semantic-publish != 'true'
       run: npx semantic-release
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
-        NPM_TOKEN: ${{ steps.registry.outputs.target == 'npm' && env.NPM_TOKEN || '' }}
+        NPM_TOKEN: ${{ (steps.registry.outputs.target == 'npm' && env.NPM_TOKEN) || (steps.registry.outputs.target == 'github' && (inputs.publish-token || github.token)) || '' }}
+        NODE_AUTH_TOKEN: ${{ (steps.registry.outputs.target == 'npm' && env.NPM_TOKEN) || (steps.registry.outputs.target == 'github' && (inputs.publish-token || github.token)) || '' }}
 
     - name: 📋 Get package info
-      if: inputs.release-mode == 'semantic'
+      if: inputs.release-mode == 'semantic' && inputs.semantic-publish != 'true'
       id: package-info
       run: |
         PKG_NAME=$(node -p "require('./package.json').name")
@@ -133,7 +241,9 @@ runs:
 
     - name: 🔍 Check if version already published
       id: version-check
-      if: inputs.release-mode == 'semantic' && inputs.skip-version-check != 'true'
+      env:
+        NODE_AUTH_TOKEN: ${{ (inputs.registry == 'github' && (inputs.publish-token || github.token)) || (inputs.registry == 'npm' && env.NPM_TOKEN) || '' }}
+      if: inputs.release-mode == 'semantic' && inputs.semantic-publish != 'true' && inputs.skip-version-check != 'true'
       run: |
         if [ "${{ steps.registry.outputs.target }}" = "github" ]; then
           PUBLISHED=$(npm view "${{ steps.package-info.outputs.name }}" version 2>/dev/null || echo "none")
@@ -150,14 +260,14 @@ runs:
       shell: bash
 
     - name: 📤 Publish to GitHub Packages
-      if: inputs.release-mode == 'semantic' && steps.registry.outputs.target == 'github' && (inputs.skip-version-check != 'true' && steps.version-check.outputs.skip_publish != 'true')
+      if: inputs.release-mode == 'semantic' && inputs.semantic-publish != 'true' && steps.registry.outputs.target == 'github' && (inputs.skip-version-check != 'true' && steps.version-check.outputs.skip_publish != 'true')
       run: npm publish --access restricted
       shell: bash
       env:
-        NODE_AUTH_TOKEN: ${{ github.token }}
+        NODE_AUTH_TOKEN: ${{ inputs.publish-token || github.token }}
 
     - name: 📤 Publish to npm
-      if: inputs.release-mode == 'semantic' && steps.registry.outputs.target == 'npm' && (inputs.skip-version-check != 'true' && steps.version-check.outputs.skip_publish != 'true')
+      if: inputs.release-mode == 'semantic' && inputs.semantic-publish != 'true' && steps.registry.outputs.target == 'npm' && (inputs.skip-version-check != 'true' && steps.version-check.outputs.skip_publish != 'true')
       run: |
         case "$NPM_ACCESS" in
           public|restricted) npm publish --access "$NPM_ACCESS" ;;
