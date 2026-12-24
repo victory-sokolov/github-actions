@@ -231,15 +231,14 @@ jobs:
 
 ### Composite Actions
 
-#### `python-poetry.yml`
+#### `python-poetry`
 - **Purpose**: Sets up Python environment with Poetry
 - **Features**:
-  - Installs Python 3.14
+  - Installs Python 3.12.5 and Poetry 1.8.3 by default
   - Validates pyproject.toml
-  - Installs Poetry 2.5.3
   - Caches virtual environment
   - Installs dependencies
-- **Usage**: Call in workflow steps for Python projects using Poetry
+- **Usage**: After checkout, call `victory-sokolov/github-actions/.github/actions/python-poetry@<commit-sha>` in a workflow step.
 
 ### Cloudflare PR previews
 
