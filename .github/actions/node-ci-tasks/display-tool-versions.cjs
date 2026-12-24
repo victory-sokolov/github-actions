@@ -1,7 +1,7 @@
-import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+const { execFileSync } = require('node:child_process');
+const { readFileSync } = require('node:fs');
 
-const TOOLS: Record<string, string> = {
+const TOOLS = {
     'eslint': 'ESLint',
     'oxlint': 'oxlint',
     '@biomejs/biome': 'Biome',
@@ -31,25 +31,25 @@ const TOOLS: Record<string, string> = {
 
 const [packageManager = 'bun', typosVersion = ''] = process.argv.slice(2);
 
-const run = (cmd: string) => {
+const version = (command) => {
     try {
-        return execSync(cmd, { encoding: 'utf8' }).trim();
+        return execFileSync(command, ['--version'], { encoding: 'utf8' }).trim();
     } catch {
         return 'not found';
     }
 };
 
-const print = (label: string, value: string) => console.log(`  ${label.padEnd(20)}${value}`);
+const print = (label, value) => console.log(`  ${label.padEnd(20)}${value}`);
 
-print('Node.js', run('node --version'));
-print(packageManager, run(`${packageManager} --version`));
+print('Node.js', version('node'));
+print(packageManager, version(packageManager));
 print('typos', typosVersion);
 
 try {
     const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
     const deps = { ...pkg.devDependencies, ...pkg.dependencies };
 
-    const found: Array<{ display: string; version: string }> = [];
+    const found = [];
     for (const [name, display] of Object.entries(TOOLS)) {
         if (deps[name]) {
             found.push({ display, version: deps[name] });

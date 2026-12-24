@@ -1,0 +1,91 @@
+name: Reusable Semantic Release
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: 'Directory containing package.json and release configuration'
+        default: '.'
+        type: string
+      package-manager:
+        description: 'Package manager (bun, pnpm, npm, or auto)'
+        default: 'bun'
+        type: string
+      node-version:
+        description: 'Node.js version; defaults to .nvmrc, then 24'
+        default: ''
+        type: string
+      bun-version:
+        description: 'Optional Bun version override; by default resolve from project files'
+        default: ''
+        type: string
+      release-command:
+        description: 'Release command; defaults to the package manager release script'
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: 📥 Checkout commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: 📄 Resolve Node.js version
+        id: node
+        env:
+          NODE_VERSION: ${{ inputs.node-version }}
+        run: |
+          if [ -n "$NODE_VERSION" ]; then
+            echo "version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+          elif [ -f .nvmrc ]; then
+            echo "version=$(tr -d '[:space:]' < .nvmrc)" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=24" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 📦 Setup dependencies with cache
+        id: dependencies
+        uses: $/.github/actions/node-deps-cache
+        with:
+          package-manager: ${{ inputs.package-manager }}
+          node-version: ${{ steps.node.outputs.version }}
+          bun-version: ${{ inputs.bun-version }}
+          working-directory: ${{ inputs.working-directory }}
+
+      - name: 🚀 Release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_COMMAND: ${{ inputs.release-command }}
+          PM: ${{ steps.dependencies.outputs.package-manager }}
+        run: |
+          if [ -n "$RELEASE_COMMAND" ]; then
+            bash -c "$RELEASE_COMMAND"
+            exit 0
+          fi
+
+          case "$PM" in
+            bun) bun run release ;;
+            pnpm) pnpm run release ;;
+            npm) npm run release ;;
+            *) echo "::error::Unsupported package manager: $PM"; exit 1 ;;
+          esac

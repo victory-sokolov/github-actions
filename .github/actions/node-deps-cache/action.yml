@@ -3,7 +3,7 @@ description: Detects package manager, sets it up with proper caching, and instal
 
 inputs:
   package-manager:
-    description: 'Package manager to use (auto, bun, pnpm, npm). Auto-detects if not specified.'
+    description: 'Package manager (bun, pnpm, npm, or auto for lockfile detection). Defaults to bun.'
     required: false
     default: 'bun'
   node-version:
@@ -23,9 +23,9 @@ inputs:
     required: false
     default: 'true'
   pnpm-version:
-    description: 'pnpm version to use'
+    description: 'pnpm version override. Otherwise use the version declared in package.json, or latest.'
     required: false
-    default: 'latest'
+    default: ''
   registry:
     description: 'Registry type (npm for public, github for GitHub Packages)'
     required: false
@@ -51,32 +51,18 @@ runs:
       id: detect
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: |
-        echo "🔍 Detecting package manager..."
-        if [ "${{ inputs.package-manager }}" != "auto" ]; then
-          echo "package-manager=${{ inputs.package-manager }}" >> $GITHUB_OUTPUT
-          exit 0
-        fi
-
-        # Auto-detect based on lock files
-        if [ -f "bun.lock" ]; then
-          echo "package-manager=bun" >> $GITHUB_OUTPUT
-        elif [ -f "pnpm-lock.yaml" ]; then
-          echo "package-manager=pnpm" >> $GITHUB_OUTPUT
-        elif [ -f "package-lock.json" ]; then
-          echo "package-manager=npm" >> $GITHUB_OUTPUT
-        else
-          echo "package-manager=npm" >> $GITHUB_OUTPUT
-          echo "::warning::No lock file found, defaulting to npm"
-        fi
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+      run: bash "$GITHUB_ACTION_PATH/detect-package-manager.sh"
 
     - name: 🌿 Setup Node.js
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
         node-version-file: ${{ inputs.node-version-file }}
-        cache: ${{ steps.detect.outputs.package-manager != 'bun' && steps.detect.outputs.package-manager || '' }}
-        cache-dependency-path: ${{ inputs.working-directory }}/${{ steps.detect.outputs.package-manager == 'pnpm' && 'pnpm-lock.yaml' || 'package-lock.json' }}
+        cache: ${{ steps.detect.outputs.package-manager == 'npm' && 'npm' || '' }}
+        package-manager-cache: false
+        cache-dependency-path: ${{ inputs.working-directory }}/${{ steps.detect.outputs.lockfile }}
         registry-url: ${{ inputs.registry == 'github' && 'https://npm.pkg.github.com' || '' }}
         scope: ${{ inputs.registry == 'github' && inputs.scope || '' }}
 
@@ -85,11 +71,30 @@ runs:
       run: |
         echo "Using Node.js version: $(node --version)"
 
-    - name: Setup pnpm
+    - name: Resolve pnpm version
+      id: pnpm
+      if: steps.detect.outputs.package-manager == 'pnpm'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PNPM_VERSION: ${{ inputs.pnpm-version }}
+      run: |
+        node - <<'JS' >> "$GITHUB_OUTPUT"
+        const { packageManager, devEngines } = require('./package.json');
+        const devManager = devEngines?.packageManager;
+        const hasPnpmVersion = packageManager?.startsWith('pnpm@') ||
+          (devManager?.name === 'pnpm' && devManager.version);
+        console.log('version=' + (process.env.PNPM_VERSION || (hasPnpmVersion ? '' : 'latest')));
+        JS
+
+    - name: Setup and cache pnpm
       if: steps.detect.outputs.package-manager == 'pnpm'
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:
-        version: ${{ inputs.pnpm-version }}
+        version: ${{ steps.pnpm.outputs.version }}
+        package_json_file: ${{ inputs.working-directory }}/package.json
+        cache: true
+        cache_dependency_path: ${{ inputs.working-directory }}/${{ steps.detect.outputs.lockfile }}
 
     - name: Setup Bun
       if: steps.detect.outputs.package-manager == 'bun'
@@ -107,9 +112,9 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.bun/install/cache
-        key: ${{ runner.os }}-bun-${{ hashFiles(format('{0}/bun.lock', inputs.working-directory)) }}
+        key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles(format('{0}/{1}', inputs.working-directory, steps.detect.outputs.lockfile)) }}
         restore-keys: |
-          ${{ runner.os }}-bun-
+          ${{ runner.os }}-${{ runner.arch }}-bun-
 
     - name: 🛡️ Socket firewall
       uses: socketdev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
@@ -121,8 +126,8 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
+        PM: ${{ steps.detect.outputs.package-manager }}
       run: |
-        PM="${{ steps.detect.outputs.package-manager }}"
         echo "📦 Installing dependencies using $PM..."
 
         echo "Node.js version: $(node --version 2>/dev/null || echo 'Not available')"

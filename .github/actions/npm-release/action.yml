@@ -14,13 +14,17 @@ inputs:
     required: false
     default: '24'
   skip-version-check:
-    description: 'Skip version check; in semantic mode also skip follow-up publish'
+    description: 'Skip the exact-version lookup when this action publishes'
     required: false
     default: 'false'
   release-mode:
     description: 'Release strategy (semantic or package-version; package-version supports GitHub Packages only)'
     required: false
     default: 'semantic'
+  publish-strategy:
+    description: 'Publisher in semantic mode (semantic-release or action). Configure exactly one publisher.'
+    required: false
+    default: 'semantic-release'
   skip-build:
     description: 'Skip build (also skips dependency installation in package-version mode)'
     required: false
@@ -34,34 +38,49 @@ inputs:
     required: false
     default: ''
   npm-access:
-    description: 'Access level for npm registry publishes (public or restricted)'
+    description: 'Access level when the action publishes to npm (public or restricted)'
     required: false
     default: 'restricted'
 runs:
   using: 'composite'
   steps:
-    - name: Validate release mode
+    - name: Validate release settings
       shell: bash
       env:
         RELEASE_MODE: ${{ inputs.release-mode }}
         REGISTRY: ${{ inputs.registry }}
+        PUBLISH_STRATEGY: ${{ inputs.publish-strategy }}
+        NPM_ACCESS: ${{ inputs.npm-access }}
         CROSS_SCOPE_AUTHORIZED: ${{ inputs.publish-token != '' || inputs.package-scope == '' || inputs.package-scope == format('@{0}', github.repository_owner) }}
       run: |
+        case "$REGISTRY" in
+          npm|github) ;;
+          *) echo "::error::registry must be npm or github"; exit 1 ;;
+        esac
+        case "$PUBLISH_STRATEGY" in
+          semantic-release|action) ;;
+          *) echo "::error::publish-strategy must be semantic-release or action"; exit 1 ;;
+        esac
         case "$RELEASE_MODE" in
-          semantic)
-            if [ "$REGISTRY" = github ] && [ "$CROSS_SCOPE_AUTHORIZED" != true ]; then
-              echo "::error::Publishing to another owner scope requires publish-token with access to that namespace"
-              exit 1
-            fi
-            ;;
+          semantic) ;;
           package-version)
-            if [ "$REGISTRY" != github ]; then
+            if [[ "$REGISTRY" != github ]]; then
               echo "::error::package-version mode requires registry: github"
               exit 1
             fi
             ;;
-          *) echo "::error::Unknown release mode"; exit 1 ;;
+          *) echo "::error::release-mode must be semantic or package-version"; exit 1 ;;
         esac
+        if [[ "$REGISTRY" == github && "$CROSS_SCOPE_AUTHORIZED" != true ]]; then
+          echo "::error::Publishing to another owner scope requires publish-token with access to that namespace"
+          exit 1
+        fi
+        if [[ "$REGISTRY" == npm && "$PUBLISH_STRATEGY" == action ]]; then
+          case "$NPM_ACCESS" in
+            public|restricted) ;;
+            *) echo "::error::npm-access must be public or restricted"; exit 1 ;;
+          esac
+        fi
 
     - name: 🔄 Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +91,9 @@ runs:
     - name: 📦 Setup dependencies and cache
       if: inputs.release-mode == 'semantic' || inputs.skip-build != 'true'
       id: node-deps-cache
-      uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
+      uses: $/.github/actions/node-deps-cache
+      env:
+        NODE_AUTH_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || env.NODE_AUTH_TOKEN }}
       with:
         package-manager: ${{ inputs.package-manager }}
         node-version: ${{ inputs.node-version }}
@@ -87,17 +108,11 @@ runs:
         registry-url: https://npm.pkg.github.com
         scope: ${{ inputs.package-scope || format('@{0}', github.repository_owner) }}
 
-    - name: 🔧 Determine target registry
-      id: registry
-      run: |
-        echo "target=${{ inputs.registry }}" >> $GITHUB_OUTPUT
-        echo "📍 Using registry: ${{ inputs.registry }}"
-      shell: bash
-
     - name: 🏗️ Build
       if: inputs.skip-build != 'true'
+      env:
+        PM: ${{ steps.node-deps-cache.outputs.package-manager }}
       run: |
-        PM="${{ steps.node-deps-cache.outputs.package-manager }}"
         echo "🏗️ Building with $PM..."
 
         case "$PM" in
@@ -119,97 +134,16 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
-        NPM_TOKEN: ${{ steps.registry.outputs.target == 'github' && (inputs.publish-token || github.token) || (steps.registry.outputs.target == 'npm' && env.NPM_TOKEN) || '' }}
-        NODE_AUTH_TOKEN: ${{ steps.registry.outputs.target == 'github' && (inputs.publish-token || github.token) || (steps.registry.outputs.target == 'npm' && env.NPM_TOKEN) || '' }}
+        NPM_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || (inputs.registry == 'npm' && env.NPM_TOKEN) || '' }}
+        NODE_AUTH_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || (inputs.registry == 'npm' && env.NPM_TOKEN) || '' }}
 
-    - name: 📋 Get package info
-      if: inputs.release-mode == 'semantic'
-      id: package-info
-      run: |
-        PKG_NAME=$(node -p "require('./package.json').name")
-        PKG_VERSION=$(node -p "require('./package.json').version")
-        echo "name=$PKG_NAME" >> "$GITHUB_OUTPUT"
-        echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
-      shell: bash
-
-    - name: 🔍 Check if version already published
-      id: version-check
-      env:
-        NODE_AUTH_TOKEN: ${{ steps.registry.outputs.target == 'github' && (inputs.publish-token || github.token) || (steps.registry.outputs.target == 'npm' && env.NPM_TOKEN) || '' }}
-      if: inputs.release-mode == 'semantic' && inputs.skip-version-check != 'true'
-      run: |
-        if [ "${{ steps.registry.outputs.target }}" = "github" ]; then
-          PUBLISHED=$(npm view "${{ steps.package-info.outputs.name }}" version 2>/dev/null || echo "none")
-        else
-          PUBLISHED=$(npm view "${{ steps.package-info.outputs.name }}" version --registry https://registry.npmjs.org 2>/dev/null || echo "none")
-        fi
-        echo "published=$PUBLISHED" >> "$GITHUB_OUTPUT"
-        if [ "${{ steps.package-info.outputs.version }}" = "$PUBLISHED" ]; then
-          echo "skip_publish=true" >> "$GITHUB_OUTPUT"
-          echo "Version ${{ steps.package-info.outputs.version }} already published, skipping"
-        else
-          echo "skip_publish=false" >> "$GITHUB_OUTPUT"
-        fi
-      shell: bash
-
-    - name: 📤 Publish to GitHub Packages
-      if: inputs.release-mode == 'semantic' && steps.registry.outputs.target == 'github' && (inputs.skip-version-check != 'true' && steps.version-check.outputs.skip_publish != 'true')
-      run: npm publish --access restricted
+    - name: Publish the exact package version
+      if: inputs.release-mode == 'package-version' || inputs.publish-strategy == 'action'
       shell: bash
       env:
-        NODE_AUTH_TOKEN: ${{ inputs.publish-token || github.token }}
-
-    - name: 📤 Publish to npm
-      if: inputs.release-mode == 'semantic' && steps.registry.outputs.target == 'npm' && (inputs.skip-version-check != 'true' && steps.version-check.outputs.skip_publish != 'true')
-      run: |
-        case "$NPM_ACCESS" in
-          public|restricted) npm publish --access "$NPM_ACCESS" ;;
-          *) echo "::error::npm-access must be public or restricted"; exit 1 ;;
-        esac
-      shell: bash
-      env:
-        NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
-        NPM_ACCESS: ${{ inputs.npm-access }}
-
-    - name: Publish package.json version to GitHub Packages
-      if: inputs.release-mode == 'package-version'
-      shell: bash
-      env:
-        NODE_AUTH_TOKEN: ${{ inputs.publish-token || github.token }}
-        CROSS_SCOPE_AUTHORIZED: ${{ inputs.publish-token != '' || inputs.package-scope == '' || inputs.package-scope == format('@{0}', github.repository_owner) }}
+        NODE_AUTH_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || env.NPM_TOKEN }}
+        REGISTRY: ${{ inputs.registry }}
         SKIP_VERSION_CHECK: ${{ inputs.skip-version-check }}
         PACKAGE_SCOPE: ${{ inputs.package-scope || format('@{0}', github.repository_owner) }}
-      run: |
-        set -euo pipefail
-        REGISTRY=https://npm.pkg.github.com
-        if [ "$CROSS_SCOPE_AUTHORIZED" != true ]; then
-          echo "::error::Publishing to another owner scope requires publish-token with access to that namespace"
-          exit 1
-        fi
-
-        NAME=$(node -p "require('./package.json').name")
-        VERSION=$(node -p "require('./package.json').version")
-        if [[ "$NAME" != "$PACKAGE_SCOPE/"* ]]; then
-          echo "::error::Package name must match the configured GitHub scope"
-          exit 1
-        fi
-
-        if [ "$SKIP_VERSION_CHECK" != true ]; then
-          ERROR_FILE=$(mktemp)
-          trap 'rm -f "$ERROR_FILE"' EXIT
-          if PUBLISHED=$(npm view "$NAME@$VERSION" version --registry "$REGISTRY" 2>"$ERROR_FILE"); then
-            if [ "$PUBLISHED" = "$VERSION" ]; then
-              echo "$NAME@$VERSION already published, skipping"
-              exit 0
-            fi
-            if [ -n "$PUBLISHED" ]; then
-              echo "::error::Unexpected version response from GitHub Packages"
-              exit 1
-            fi
-          elif ! grep -q 'E404' "$ERROR_FILE"; then
-            cat "$ERROR_FILE" >&2
-            exit 1
-          fi
-        fi
-
-        npm publish --registry "$REGISTRY" --access restricted
+        NPM_ACCESS: ${{ inputs.npm-access }}
+      run: bash "$GITHUB_ACTION_PATH/publish-package.sh"

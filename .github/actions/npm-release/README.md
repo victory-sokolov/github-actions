@@ -1,6 +1,8 @@
 # NPM release action
 
-The default `release-mode: semantic` retains Semantic Release and the existing build workflow. Projects that already publish using the Semantic Release npm and GitHub plugins can pass `skip-version-check: 'true'` to avoid a second publish. For source-only packages, `skip-build: 'true'` skips the build but still installs dependencies in semantic mode.
+In the default `release-mode: semantic`, Semantic Release owns publication through the project's plugins. Configure registry and access in the project, for example through `publishConfig`. To keep a setup where Semantic Release creates the Git release and the action publishes the package, set `publish-strategy: action` and configure Semantic Release to prepare the package version without publishing it, for example with `@semantic-release/npm` and `npmPublish: false`. Use `npm-access` for npmjs.org publication by the action.
+
+Both action-managed publishing paths check the exact package version and fail on registry errors other than a missing version. `skip-version-check: 'true'` bypasses that lookup. Existing semantic callers using the Semantic Release npm plugin can remove their `skip-version-check` input. Source-only projects can use `skip-build: 'true'` to skip the build and still install dependencies in semantic mode.
 
 For GitHub Packages in semantic mode, configure `registry: github`, the package scope, and `publish-token` for cross-owner publication. The action passes the registry token as both `NPM_TOKEN` and `NODE_AUTH_TOKEN`; GitHub releases and tags still use the repository's `GITHUB_TOKEN`.
 
@@ -14,7 +16,6 @@ For GitHub Packages in semantic mode, configure `registry: github`, the package 
     package-scope: '@scope'
     publish-token: ${{ secrets.GH_PACKAGES_TOKEN }}
     skip-build: 'true'
-    skip-version-check: 'true'
 ```
 
 The example requires `contents: write` in the caller, a restricted GitHub Packages manifest, and the Semantic Release npm and GitHub plugins. Grant `packages: write` if publishing with the same-owner repository token.

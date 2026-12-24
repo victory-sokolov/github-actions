@@ -11,10 +11,18 @@ on:
                 default: '24'
                 type: string
             playwright-version:
-                description: 'Playwright version to install'
+                description: 'Optional expected Playwright version. The version installed by the project lockfile is used.'
                 required: false
-                default: 'latest'
+                default: ''
                 type: string
+            browser:
+                description: 'Space-separated browsers to install (chromium, firefox, webkit)'
+                default: 'chromium firefox webkit'
+                type: string
+            cache-browsers:
+                description: 'Cache Playwright browser binaries'
+                default: false
+                type: boolean
             test-command:
                 description: 'Command to run Playwright tests'
                 required: false
@@ -49,17 +57,20 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - name: 📦 Setup dependencies with cache
-              uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
+              uses: $/.github/actions/node-deps-cache
               with:
                   package-manager: ${{ inputs.package-manager }}
                   node-version: ${{ inputs.node-version }}
                   working-directory: ${{ inputs.working-directory }}
 
             - name: 🎭 Install Playwright browsers
-              uses: victory-sokolov/github-actions/.github/actions/playwright-browsers@main
+              uses: $/.github/actions/playwright-browsers
               with:
                   playwright-version: ${{ inputs.playwright-version }}
-                  browser: chromium firefox webkit
+                  browser: ${{ inputs.browser }}
+                  working-directory: ${{ inputs.working-directory }}
+                  require-project-version: 'true'
+                  cache-browsers: ${{ inputs.cache-browsers }}
 
             - name: 🧪 Run Playwright tests
               run: ${{ inputs.test-command }}

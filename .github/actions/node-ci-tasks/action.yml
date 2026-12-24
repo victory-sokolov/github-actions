@@ -1,101 +1,152 @@
-name: 'Node CI Tasks'
-description: 'Runs standard CI tasks without Turbo'
+name: Node CI Tasks
+description: Run the available Node.js CI scripts, optionally through Turbo
+
 inputs:
   package-manager:
-    description: 'Package manager to use'
+    description: 'Package manager (bun, pnpm, or npm)'
     default: 'bun'
-  skip-build:
-    description: 'Whether to skip the build step'
+  working-directory:
+    description: 'Directory containing package.json'
+    default: '.'
+  use-turbo:
+    description: 'Use Turbo when turbo.json is present'
     default: 'false'
+  turbo-filter:
+    description: 'Optional Turbo package filter'
+    default: ''
+  skip-build:
+    description: 'Skip the build script'
+    default: 'false'
+  run-tests:
+    description: 'Run the test or test:coverage script when available'
+    default: 'true'
+  run-fallow:
+    description: 'Run Fallow when its script is available'
+    default: 'true'
+  fallow-base:
+    description: 'Git ref to use as the Fallow base'
+    default: 'main'
+  run-jscpd:
+    description: 'Run the jscpd script when available'
+    default: 'true'
+  run-knip:
+    description: 'Run the Knip script when available'
+    default: 'true'
+  run-audit:
+    description: 'Run the dependency audit when an audit script is declared'
+    default: 'true'
+  typos-version:
+    description: 'Report Node.js and project tool versions when given the Typos version'
+    default: ''
 
 runs:
-  using: 'composite'
+  using: composite
   steps:
-    - name: 🔍 Run lint
+    - name: Discover scripts
+      id: scripts
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+      run: node "$GITHUB_ACTION_PATH/check-available-scripts.cjs"
+
+    - name: Display tool versions
+      if: inputs.typos-version != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        TYPOS_VERSION: ${{ inputs.typos-version }}
+      run: node "$GITHUB_ACTION_PATH/display-tool-versions.cjs" "$PACKAGE_MANAGER" "$TYPOS_VERSION"
+
+    - name: Run lint
       if: steps.scripts.outputs.lint == 'true'
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm lint
-        else
-          bun run lint
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" lint
 
-    - name: ✅ Check formatting
+    - name: Check formatting
       if: steps.scripts.outputs.format_check == 'true'
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm format:check
-        else
-          bun run format:check
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" format:check
 
-    - name: 🔐 Run typecheck
+    - name: Run typecheck
       if: steps.scripts.outputs.typecheck == 'true'
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm typecheck
-        else
-          bun run typecheck
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" typecheck
 
-    - name: 🔨 Run build
-      if: steps.scripts.outputs.build == 'true' && inputs.skip-build != 'true'
+    - name: Run build
+      if: inputs.skip-build != 'true' && steps.scripts.outputs.build == 'true'
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm build
-        else
-          bun run build
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" build
 
-    - name: 🧪 Run tests
-      if: steps.scripts.outputs.test == 'true'
+    - name: Run tests
+      if: inputs.run-tests == 'true' && (steps.scripts.outputs.test == 'true' || steps.scripts.outputs.test_coverage == 'true')
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm test --coverage
-        else
-          bun run test:coverage
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+        TEST_SCRIPT: ${{ steps.scripts.outputs.test_coverage == 'true' && 'test:coverage' || 'test' }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" "$TEST_SCRIPT"
 
-    - name: 🌿 Run Fallow checks
+    - name: Run Fallow checks
+      if: inputs.run-fallow == 'true' && steps.scripts.outputs.fallow == 'true'
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm fallow --base main
-        else
-          bun run fallow --base main
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+        FALLOW_BASE: ${{ inputs.fallow-base }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" fallow --base "$FALLOW_BASE"
 
-    - name: 🔍 Check for duplicate code
-      if: steps.scripts.outputs.jscpd == 'true'
+    - name: Check for duplicate code
+      if: inputs.run-jscpd == 'true' && steps.scripts.outputs.jscpd == 'true'
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm jscpd
-        else
-          bun run jscpd
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" jscpd
 
-    - name: ✅ Run Knip
-      if: steps.scripts.outputs.knip == 'true'
+    - name: Run Knip
+      if: inputs.run-knip == 'true' && steps.scripts.outputs.knip == 'true'
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm knip --cache
-        else
-          bun run knip --cache
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" knip
 
-    - name: 🔒 Run security audit
-      if: steps.scripts.outputs.audit == 'true'
+    - name: Run dependency audit
+      if: inputs.run-audit == 'true' && steps.scripts.outputs.audit == 'true'
       shell: bash
-      run: |
-        if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-          pnpm audit --audit-level=moderate
-        else
-          bun audit --moderate
-        fi
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        USE_TURBO: ${{ inputs.use-turbo }}
+        TURBO_FILTER: ${{ inputs.turbo-filter }}
+      run: bash "$GITHUB_ACTION_PATH/run-task.sh" audit

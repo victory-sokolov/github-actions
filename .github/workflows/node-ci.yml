@@ -12,7 +12,7 @@ on:
         default: false
         type: boolean
       package-manager:
-        description: 'Package manager to use (bun or pnpm)'
+        description: 'Package manager to use (bun, pnpm, npm, or auto)'
         default: 'bun'
         type: string
       upload-coverage:
@@ -70,7 +70,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 🛡️ Socket firewall
+      - name: 🛡️ Socket firewall for lockfile generation
+        if: inputs.bootstrap-lockfile && inputs.package-manager == 'bun' && hashFiles(format('{0}/bun.lock', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) == ''
         uses: socketdev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
         with:
           mode: firewall-free
@@ -83,15 +84,17 @@ jobs:
 
       - name: 📄 Read .nvmrc if exists
         id: nvm
+        env:
+          NODE_VERSION: ${{ inputs.node-version }}
         run: |
           if [ -f .nvmrc ]; then
             echo "NODE_VERSION=$(cat .nvmrc)" >> "$GITHUB_OUTPUT"
           else
-            echo "NODE_VERSION=${{ inputs.node-version }}" >> "$GITHUB_OUTPUT"
+            echo "NODE_VERSION=$NODE_VERSION" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Bun for lockfile bootstrap
-        if: inputs.bootstrap-lockfile && inputs.package-manager == 'bun' && hashFiles(format('{0}/bun.lock', inputs.working-directory)) == ''
+        if: inputs.bootstrap-lockfile && inputs.package-manager == 'bun' && hashFiles(format('{0}/bun.lock', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) == ''
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: ${{ inputs.bun-version }}
@@ -102,13 +105,13 @@ jobs:
             '' }}
 
       - name: Generate initial Bun lockfile
-        if: inputs.bootstrap-lockfile && inputs.package-manager == 'bun' && hashFiles(format('{0}/bun.lock', inputs.working-directory)) == ''
+        if: inputs.bootstrap-lockfile && inputs.package-manager == 'bun' && hashFiles(format('{0}/bun.lock', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) == ''
         id: bootstrap
         run: sfw bun install --lockfile-only --ignore-scripts
 
       - name: Upload generated lockfile
         if: steps.bootstrap.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: generated-bun-lockfile
           path: ${{ inputs.working-directory }}/bun.lock
@@ -116,174 +119,38 @@ jobs:
           retention-days: 7
 
       - name: 📦 Setup dependencies with cache
-        uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
+        id: dependencies
+        uses: $/.github/actions/node-deps-cache
         with:
           package-manager: ${{ inputs.package-manager }}
           node-version: ${{ steps.nvm.outputs.NODE_VERSION }}
           bun-version: ${{ inputs.bun-version }}
           working-directory: ${{ inputs.working-directory }}
 
-      - name: 📋 Display tool versions
-        run: |
-          curl -sfL "https://raw.githubusercontent.com/victory-sokolov/github-actions/main/.github/scripts/display-tool-versions.ts" -o /tmp/display-tool-versions.ts
-          node /tmp/display-tool-versions.ts "${{ inputs.package-manager }}" "v1.44.0"
-
-      - name: 🔍 Check available scripts
-        id: scripts
-        run: |
-          curl -sfL "https://raw.githubusercontent.com/victory-sokolov/github-actions/main/.github/scripts/check-available-scripts.ts" -o /tmp/check-available-scripts.ts
-          node --experimental-strip-types /tmp/check-available-scripts.ts
-
-      - name: 🔍 Check for turbo.json
-        id: turbo_check
-        run: |
-          if [ -f turbo.json ]; then
-            echo "has_turbo=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_turbo=false" >> "$GITHUB_OUTPUT"
-          fi
-      
       - name: 🐶 Reviewdog
         uses: reviewdog/action-setup@d8a7baabd7f3e8544ee4dbde3ee41d0011c3a93f # v1.5.0
         with:
           reviewdog_version: latest
 
-      - name: 🔍 Run lint
-        if: steps.scripts.outputs.lint == 'true'
-        run: |
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run lint --filter=""
-            else
-              bunx turbo run lint --filter=""
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm lint
-          else
-            bun run lint
-          fi
+      - name: Run Node.js CI tasks
+        uses: $/.github/actions/node-ci-tasks
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          package-manager: ${{ steps.dependencies.outputs.package-manager }}
+          use-turbo: 'true'
+          skip-build: ${{ inputs.skip-build }}
+          run-tests: ${{ inputs.run-tests }}
+          run-fallow: ${{ inputs.run-fallow }}
+          fallow-base: origin/${{ github.base_ref || github.event.repository.default_branch || 'main' }}
+          run-jscpd: ${{ inputs.run-jscpd }}
+          run-knip: ${{ inputs.run-knip }}
+          run-audit: ${{ inputs.run-audit }}
+          typos-version: v1.53.0
 
-      - name: ✅ Check formatting
-        if: steps.scripts.outputs.format_check == 'true'
-        run: |
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run format:check --filter=""
-            else
-              bunx turbo run format:check --filter=""
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm format:check
-          else
-            bun run format:check
-          fi
-
-      - name: 🔐 Run typecheck
-        if: steps.scripts.outputs.typecheck == 'true'
-        run: |
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run typecheck --filter=""
-            else
-              bunx turbo run typecheck --filter=""
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm typecheck
-          else
-            bun run typecheck
-          fi
-
-      - name: 🔨 Run build
-        if: ${{ !inputs.skip-build && steps.scripts.outputs.build == 'true' }}
-        run: |
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run build --filter=""
-            else
-              bunx turbo run build --filter=""
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm build
-          else
-            bun run build
-          fi
-
-      - name: 🧪 Run tests
-        if: inputs.run-tests && steps.scripts.outputs.test == 'true'
-        run: |
-          TEST_SCRIPT='test'
-          if [ "${{ steps.scripts.outputs.test_coverage }}" = "true" ]; then
-            TEST_SCRIPT='test:coverage'
-          fi
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run "$TEST_SCRIPT" --filter=""
-            else
-              bunx turbo run "$TEST_SCRIPT" --filter=""
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm run "$TEST_SCRIPT"
-          else
-            bun run "$TEST_SCRIPT"
-          fi
-
-      - name: 🌿 Run Fallow checks
-        if: inputs.run-fallow && steps.scripts.outputs.fallow == 'true'
-        run: |
-          BASE="origin/${{ github.base_ref || 'main' }}"
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run fallow --filter="" -- --base "$BASE"
-            else
-              bunx turbo run fallow --filter="" -- --base "$BASE"
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm fallow --base "$BASE"
-          else
-            bun run fallow --base "$BASE"
-          fi
-
-      - name: 🔍 Check for duplicate code
-        if: inputs.run-jscpd && steps.scripts.outputs.jscpd == 'true'
-        run: |
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run jscpd --filter=""
-            else
-              bunx turbo run jscpd --filter=""
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm jscpd
-          else
-            bun run jscpd
-          fi
-
-      - name: ✅ Run Knip
-        if: inputs.run-knip && steps.scripts.outputs.knip == 'true'
-        run: |
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run knip --filter=""
-            else
-              bunx turbo run knip --filter=""
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm knip --cache
-          else
-            bun run knip --cache
-          fi
-
-      - name: 🔒 Run security audit
-        if: inputs.run-audit && steps.scripts.outputs.audit == 'true'
-        run: |
-          if [ "${{ steps.turbo_check.outputs.has_turbo }}" = "true" ]; then
-            if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-              pnpm turbo run audit --filter=""
-            else
-              bunx turbo run audit --filter=""
-            fi
-          elif [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm audit --audit-level=moderate
-          else
-            bun audit --moderate
-          fi
+      - name: Upload coverage
+        if: inputs.upload-coverage && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-coverage-${{ job.check_run_id }}
+          path: ${{ inputs.working-directory }}/coverage/
+          if-no-files-found: warn

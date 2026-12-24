@@ -59,22 +59,60 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
 #### `node-ci.yml`
 - **Purpose**: Comprehensive CI pipeline for Node.js projects
 - **Features**:
-  - Supports pnpm and bun package managers
+  - Supports Bun, pnpm, npm, and lockfile-based package manager detection
   - Environment setup with Node.js version detection
   - Code quality checks (linting, formatting, type checking)
   - Testing with coverage reports
-  - Build process with artifact uploads
+  - Optional build and coverage artifact upload
   - Security auditing
-- **Inputs**: `package-manager` (pnpm/bun)
+- **Inputs**: `package-manager` (bun, pnpm, npm, auto)
+
+#### `semantic-release.yml`
+- **Purpose**: Run a project's Semantic Release workflow (tags, GitHub releases, changelog commits)
+- **Features**:
+  - Checks out full history and installs dependencies with cache
+  - Resolves Node.js from input, `.nvmrc`, then `24`
+  - Runs the project's `release` script (`bun`, `pnpm`, or `npm`) or a custom command
+  - Supports monorepos through `working-directory`
+- **Inputs**: `working-directory`, `package-manager`, `node-version`, `bun-version`, `release-command`
+- **Permissions**: caller must grant `contents: write`, `issues: write`, `pull-requests: write`, and `id-token: write`
+- **Usage Example**:
+  ```yaml
+  name: Release
+
+  on:
+    push:
+      tags:
+        - 'v*'
+    workflow_dispatch:
+
+  permissions:
+    contents: write
+    issues: write
+    pull-requests: write
+    id-token: write
+
+  jobs:
+    release:
+      permissions:
+        contents: write
+        issues: write
+        pull-requests: write
+        id-token: write
+      uses: victory-sokolov/github-actions/.github/workflows/semantic-release.yml@main
+      with:
+        package-manager: bun
+  ```
 
 #### `playwright-e2e.yml`
 - **Purpose**: Run Playwright end-to-end tests
 - **Features**:
   - Node.js environment setup
-  - Automatic Playwright browser installation
+  - Browser installation from the project’s locked Playwright version
   - Configurable test commands
   - Test report artifact upload
-- **Inputs**: `node-version`, `playwright-version`, `test-command`, `working-directory`
+- **Inputs**: `node-version`, `playwright-version` (optional version check), `browser`, `cache-browsers`, `test-command`, `package-manager`, `working-directory`
+- **Browser caching**: Defaults to off. To measure it on your runners, compare the browser setup duration with `cache-browsers: false` and two runs with `cache-browsers: true` so one can restore a warm cache.
 - **Usage Example**:
   ```yaml
   jobs:
@@ -82,6 +120,8 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
       uses: your-org/github-actions/.github/workflows/playwright-e2e.yml@main
       with:
         node-version: '20'
+        package-manager: npm
+        browser: chromium
         test-command: 'npm run test:e2e'
         working-directory: './e2e'
   ```
@@ -196,7 +236,6 @@ jobs:
 - **Features**:
   - Installs Python 3.12.5 and Poetry 1.8.3 by default
   - Validates pyproject.toml
-  - Installs Poetry
   - Caches virtual environment
   - Installs dependencies
 - **Usage**: After checkout, call `victory-sokolov/github-actions/.github/actions/python-poetry@<commit-sha>` in a workflow step.

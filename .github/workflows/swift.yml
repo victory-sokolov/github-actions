@@ -134,7 +134,7 @@ jobs:
 
       - name: Determine destination
         id: dest
-        uses: victory-sokolov/github-actions/.github/actions/determine-dest-swift@main
+        uses: $/.github/actions/determine-dest-swift
         with:
           platform: ${{ inputs.platform }}
           device: ${{ inputs.device }}
@@ -176,7 +176,7 @@ jobs:
 
       - name: Determine test destination
         id: dest
-        uses: victory-sokolov/github-actions/.github/actions/determine-dest-swift@main
+        uses: $/.github/actions/determine-dest-swift
         with:
           platform: ${{ inputs.platform }}
           device: ${{ inputs.device }}
@@ -219,7 +219,7 @@ jobs:
 
       - name: Determine test destination
         id: dest
-        uses: victory-sokolov/github-actions/.github/actions/determine-dest-swift@main
+        uses: $/.github/actions/determine-dest-swift
         with:
           platform: ${{ inputs.platform }}
           device: ${{ inputs.device }}

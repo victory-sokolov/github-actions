@@ -1,23 +1,55 @@
 name: Setup Playwright browsers
-description: Cache and install a matching Playwright browser build
+description: Install browsers for the project's Playwright version
+
 inputs:
   playwright-version:
-    description: Playwright package version
-    required: true
+    description: Optional Playwright version. Defaults to the installed project version.
+    default: ''
   browser:
-    description: Space-separated browser engines to install
-    required: false
+    description: Space-separated browser engines (chromium, firefox, webkit)
     default: chromium firefox webkit
+  working-directory:
+    description: Directory containing the installed Playwright package
+    default: '.'
+  require-project-version:
+    description: Require the installed Playwright version to match an explicit version
+    default: 'false'
+  cache-browsers:
+    description: Cache browser binaries on Linux. Compare cache and install step durations before enabling.
+    default: 'false'
+
 runs:
   using: composite
   steps:
+    - name: Resolve Playwright version and browser engines
+      id: browsers
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PLAYWRIGHT_VERSION: ${{ inputs.playwright-version }}
+        REQUIRE_PROJECT_VERSION: ${{ inputs.require-project-version }}
+        CACHE_BROWSERS: ${{ inputs.cache-browsers }}
+        BROWSERS: ${{ inputs.browser }}
+      run: node "$GITHUB_ACTION_PATH/resolve-browsers.cjs"
+
     - name: Cache Playwright browsers
+      if: inputs.cache-browsers == 'true' && runner.os == 'Linux' && env.PLAYWRIGHT_BROWSERS_PATH != '0'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/ms-playwright
-        key: ${{ runner.os }}-playwright-${{ inputs.playwright-version }}
-        restore-keys: |
-          ${{ runner.os }}-playwright-
-    - name: Install Playwright browser
+        path: ${{ env.PLAYWRIGHT_BROWSERS_PATH || '~/.cache/ms-playwright' }}
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.browsers.outputs.version }}-${{ steps.browsers.outputs.cache-engines }}
+
+    - name: Install Playwright browsers and system dependencies
       shell: bash
-      run: npx playwright@${{ inputs.playwright-version }} install --with-deps ${{ inputs.browser }}
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BROWSERS: ${{ steps.browsers.outputs.engines }}
+        PLAYWRIGHT_CLI: ${{ steps.browsers.outputs.cli }}
+        PLAYWRIGHT_VERSION: ${{ steps.browsers.outputs.version }}
+      run: |
+        read -r -a engines <<< "$BROWSERS"
+        if [[ -n "$PLAYWRIGHT_CLI" ]]; then
+          time node "$PLAYWRIGHT_CLI" install --with-deps "${engines[@]}"
+        else
+          time npx --yes --package "playwright@$PLAYWRIGHT_VERSION" -- playwright install --with-deps "${engines[@]}"
+        fi
