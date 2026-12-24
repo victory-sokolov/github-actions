@@ -7,7 +7,8 @@ This repository contains reusable GitHub Actions workflows for various automatio
 ### CI/CD Workflows
 1. **Node.js CI Workflow** - For Node.js projects with bun/pnpm support
 2. **Swift CI Workflow** - For Swift projects with linting, building, and testing
-3. **NPM Release Workflow** - For releasing packages to npm or GitHub Packages
+3. **Semantic Release Workflow** - For source releases using Semantic Release
+4. **NPM Release Workflow** - For releasing packages to npm or GitHub Packages
 4. **Dead Links Workflow** - For checking dead URLs and image links
 5. **Drizzle ORM Workflow** - For database migrations and schema checks
 6. **Playwright Visual Regression Workflow** - Compares route screenshots with approved baselines
@@ -272,6 +273,39 @@ jobs:
 
 - Your repository must contain Swift code (Package.swift or .swift files)
 - macOS runners are used for compatibility with Swift tools
+
+## 🚀 Semantic Release Workflow
+
+Call `.github/workflows/semantic-release.yml` for source-only releases that use the project's Semantic Release configuration. The caller defines the triggers and grants `contents`, `issues`, `pull-requests`, and `id-token` write permissions. The reusable workflow checks out full history, installs dependencies with cache, and runs the project's `release` script.
+
+```yaml
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    uses: victory-sokolov/github-actions/.github/workflows/semantic-release.yml@main
+    with:
+      package-manager: bun
+```
+
+Optional inputs are `working-directory`, `node-version`, `bun-version`, and `release-command`. Node.js resolves from `node-version`, then `.nvmrc`, then `24`.
 
 ## 🚀 NPM Release Action
 

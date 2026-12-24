@@ -67,6 +67,43 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
   - Security auditing
 - **Inputs**: `package-manager` (bun, pnpm, npm, auto)
 
+#### `semantic-release.yml`
+- **Purpose**: Run a project's Semantic Release workflow (tags, GitHub releases, changelog commits)
+- **Features**:
+  - Checks out full history and installs dependencies with cache
+  - Resolves Node.js from input, `.nvmrc`, then `24`
+  - Runs the project's `release` script (`bun`, `pnpm`, or `npm`) or a custom command
+  - Supports monorepos through `working-directory`
+- **Inputs**: `working-directory`, `package-manager`, `node-version`, `bun-version`, `release-command`
+- **Permissions**: caller must grant `contents: write`, `issues: write`, `pull-requests: write`, and `id-token: write`
+- **Usage Example**:
+  ```yaml
+  name: Release
+
+  on:
+    push:
+      tags:
+        - 'v*'
+    workflow_dispatch:
+
+  permissions:
+    contents: write
+    issues: write
+    pull-requests: write
+    id-token: write
+
+  jobs:
+    release:
+      permissions:
+        contents: write
+        issues: write
+        pull-requests: write
+        id-token: write
+      uses: victory-sokolov/github-actions/.github/workflows/semantic-release.yml@main
+      with:
+        package-manager: bun
+  ```
+
 #### `playwright-e2e.yml`
 - **Purpose**: Run Playwright end-to-end tests
 - **Features**:
@@ -197,9 +234,9 @@ jobs:
 #### `python-poetry.yml`
 - **Purpose**: Sets up Python environment with Poetry
 - **Features**:
-  - Installs Python 3.12.5
+  - Installs Python 3.14
   - Validates pyproject.toml
-  - Installs Poetry
+  - Installs Poetry 2.5.3
   - Caches virtual environment
   - Installs dependencies
 - **Usage**: Call in workflow steps for Python projects using Poetry
