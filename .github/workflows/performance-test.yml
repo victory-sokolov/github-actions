@@ -1,0 +1,81 @@
+name: Performance test
+
+on:
+    workflow_call:
+        inputs:
+            base_url:
+                description: Authorized application origin
+                required: true
+                type: string
+            config_path:
+                type: string
+                default: performance.config.json
+            profile:
+                type: string
+                default: smoke
+            image:
+                type: string
+                default: ghcr.io/victory-sokolov/performance-toolkit:latest
+            allow_load:
+                type: boolean
+                default: false
+        secrets:
+            registry_token:
+                required: false
+            performance_token:
+                required: false
+
+permissions:
+    contents: read
+    packages: read
+
+jobs:
+    performance:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Login to GHCR
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.registry_token || github.token }}
+
+            - name: Run performance test
+              env:
+                  BASE_URL: ${{ inputs.base_url }}
+                  CONFIG_PATH: ${{ inputs.config_path }}
+                  PROFILE: ${{ inputs.profile }}
+                  IMAGE: ${{ inputs.image }}
+                  PERFORMANCE_ALLOW_LOAD: ${{ inputs.allow_load }}
+                  PERFORMANCE_TOKEN: ${{ secrets.performance_token }}
+              run: |
+                  case "$IMAGE" in
+                      ghcr.io/victory-sokolov/performance-toolkit:*) ;;
+                      *) echo "Unsupported toolkit image" >&2; exit 1 ;;
+                  esac
+                  config=$(realpath "$CONFIG_PATH")
+                  case "$config" in
+                      "$GITHUB_WORKSPACE"/*) ;;
+                      *) echo "Config must be in repository" >&2; exit 1 ;;
+                  esac
+                  test -f "$config"
+                  mkdir -p "${RUNNER_TEMP}/performance-reports"
+                  docker run --rm \
+                      -e BASE_URL -e PERFORMANCE_ALLOW_LOAD -e PERFORMANCE_TOKEN \
+                      -v "$config:/workspace/performance.config.json:ro" \
+                      -v "${RUNNER_TEMP}/performance-reports:/workspace/reports" \
+                      "$IMAGE" run performance.config.json reports "$PROFILE"
+
+            - name: Upload reports
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: performance-report
+                  path: ${{ runner.temp }}/performance-reports
+                  if-no-files-found: warn
+                  retention-days: 7
