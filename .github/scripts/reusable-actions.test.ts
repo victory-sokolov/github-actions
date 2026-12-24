@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,7 +18,9 @@ afterEach(() => {
 });
 
 test('same-revision references point to action manifests in this repository', () => {
-    const manifests = readdirSync(actionsDirectory).map((name) => join(actionsDirectory, name, 'action.yml'));
+    const manifests = readdirSync(actionsDirectory)
+        .map((name) => join(actionsDirectory, name, 'action.yml'))
+        .filter((path) => existsSync(path));
     const workflows = readdirSync(join(githubDirectory, 'workflows'))
         .filter((name) => /\.ya?ml$/.test(name))
         .map((name) => join(githubDirectory, 'workflows', name));
