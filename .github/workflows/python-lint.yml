@@ -1,0 +1,52 @@
+name: Reusable Python Lint
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: 'Directory containing the Python project and ruff config'
+        default: '.'
+        type: string
+      lint-path:
+        description: 'Path passed to ruff, relative to the working directory'
+        default: '.'
+        type: string
+      ruff-version:
+        description: 'Ruff version or requirement passed to uvx; empty uses latest'
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.working-directory }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: 📥 Checkout commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: 🚀 Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: 🔍 Run ruff linter
+        env:
+          LINT_PATH: ${{ inputs.lint-path }}
+          RUFF_SPEC: ${{ inputs.ruff-version != '' && format('@{0}', inputs.ruff-version) || '' }}
+        run: uvx "ruff${RUFF_SPEC}" check "$LINT_PATH"
+        continue-on-error: true
+
+      - name: ✅ Run ruff formatter check
+        env:
+          LINT_PATH: ${{ inputs.lint-path }}
+          RUFF_SPEC: ${{ inputs.ruff-version != '' && format('@{0}', inputs.ruff-version) || '' }}
+        run: uvx "ruff${RUFF_SPEC}" format --check "$LINT_PATH"
