@@ -215,6 +215,14 @@ jobs:
       uses: your-org/github-actions/.github/workflows/dead-links.yml@main
   ```
 
+### Repository CI policy
+
+- Workflow linting and script tests run for workflow, action, script and root dependency changes. The Bun, pnpm and npm smoke matrix runs only for changes to the shared Node.js CI actions, their workflows, smoke-test logic, or root dependencies. Manual dispatch and unavailable comparison history run the full matrix.
+- The legacy Django DockerHub publish workflow was removed; use `docker-ghcr.yml` or a project-specific publishing workflow instead.
+- CodeQL initialization and analysis use the same pinned revision and Dependabot updates them as a group.
+- Gitleaks scans pull requests, pushes to main/master, daily schedules and manual dispatch. Feature branches are scanned when a PR is opened or updated, not on both the push and PR event.
+- Semgrep cancels superseded runs for the same PR or ref. Security checks remain enabled.
+
 ### Example/Template Workflows
 
 #### `code-review.yml`
@@ -235,7 +243,7 @@ jobs:
 
 #### `merge-schedule.yml`
 - **Purpose**: Scheduled merging of pull requests
-- **Trigger**: PR events (with optional cron schedule)
+- **Trigger**: PRs with a `/schedule` command, including edits that remove an existing command (with optional cron schedule)
 
 #### `npm-release` (Action)
 - **Purpose**: Automated private NPM package releases
@@ -243,7 +251,7 @@ jobs:
 
 #### `postgres-service.yml`
 - **Purpose**: CI with PostgreSQL service
-- **Trigger**: Manual dispatch (can be configured for push/PR)
+- **Trigger**: Manual dispatch only; this demo does not start a database for unrelated PRs
 
 #### `selenium.yml`
 - **Purpose**: End-to-end testing with Selenium

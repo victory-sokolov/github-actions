@@ -1,9 +1,13 @@
 name: Lint GitHub Actions
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'trivy.yaml'
+      - '.github/dependabot.yml'
+      - 'package.json'
+      - 'bun.lock'
       - '.github/workflows/**.yml'
       - '.github/workflows/**.yaml'
       - '.github/actions/**'
@@ -12,6 +16,9 @@ on:
     branches: [main]
     paths:
       - 'trivy.yaml'
+      - '.github/dependabot.yml'
+      - 'package.json'
+      - 'bun.lock'
       - '.github/workflows/**.yml'
       - '.github/workflows/**.yaml'
       - '.github/actions/**'
@@ -26,6 +33,8 @@ concurrency:
 
 jobs:
   actionlint:
+    outputs:
+      node-smoke: ${{ steps.changes.outputs.node-smoke }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -34,6 +43,14 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect reusable Node.js changes
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: bash .github/scripts/detect-node-smoke-changes.sh
 
       - name: Install actionlint
         working-directory: ${{ runner.temp }}
@@ -67,6 +84,8 @@ jobs:
         run: bun test
 
   reusable-node-smoke:
+    needs: actionlint
+    if: needs.actionlint.outputs.node-smoke == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
