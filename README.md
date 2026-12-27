@@ -218,7 +218,7 @@ jobs:
 ### Repository CI policy
 
 - Workflow linting and script tests run for workflow, action, script and root dependency changes. The Bun, pnpm and npm smoke matrix runs only for changes to the shared Node.js CI actions, their workflows, smoke-test logic, or root dependencies. Manual dispatch and unavailable comparison history run the full matrix.
-- The legacy Django DockerHub publish workflow was removed; use `docker-ghcr.yml` or a project-specific publishing workflow instead.
+- The DockerHub publishing workflow is retained with its existing path and push/manual triggers. Its job skips automatic pushes in this workflow-library repository only; consumers and manual dispatch retain their existing behavior.
 - CodeQL initialization and analysis use the same pinned revision and Dependabot updates them as a group.
 - Gitleaks scans pull requests, pushes to main/master, daily schedules and manual dispatch. Feature branches are scanned when a PR is opened or updated, not on both the push and PR event.
 - Semgrep cancels superseded runs for the same PR or ref. Security checks remain enabled.

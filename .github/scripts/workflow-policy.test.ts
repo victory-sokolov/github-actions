@@ -81,3 +81,11 @@ test('CodeQL init and analysis use the same pinned revision', () => {
     expect(init).toMatch(/^[a-f0-9]{40}$/);
     expect(analyze).toBe(init);
 });
+
+
+test('Docker publishing keeps its existing triggers but skips pushes in the workflow library', () => {
+    const docker = workflow('docker-build-and-push.yml');
+    expect(docker.on).toHaveProperty('workflow_dispatch');
+    expect(docker.on.push).toEqual({ branches: ['main', 'master'] });
+    expect(docker.jobs.build_and_push.if).toBe("github.event_name != 'push' || github.repository != 'victory-sokolov/github-actions'");
+});
