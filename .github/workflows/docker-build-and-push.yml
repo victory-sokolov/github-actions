@@ -11,6 +11,8 @@ permissions:
 jobs:
   build_and_push:
     name: Docker Build and Push
+    # Keep the workflow available to consumers without publishing from the workflow library itself.
+    if: github.event_name != 'push' || github.repository != 'victory-sokolov/github-actions'
     runs-on: ubuntu-latest
 
     env:
