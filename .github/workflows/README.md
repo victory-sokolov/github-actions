@@ -309,7 +309,7 @@ Optional inputs are `working-directory`, `node-version`, `bun-version`, and `rel
 
 ## 🚀 NPM Release Action
 
-The NPM Release action supports Semantic Release and publication of a version declared in package.json to GitHub Packages. See the [npm-release action guide](../actions/npm-release/README.md) for mode selection, tokens, and migration from the earlier follow-up publish.
+The NPM Release action supports Semantic Release and publication of a version declared in package.json to npm or GitHub Packages. Use `working-directory` to build and publish a monorepo package while installing dependencies from the root lockfile. See the [npm-release action guide](../actions/npm-release/README.md) for mode selection, tokens, and migration from the earlier follow-up publish.
 
 ### 📋 Usage Examples
 
