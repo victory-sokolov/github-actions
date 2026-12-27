@@ -1,4 +1,4 @@
-name: PostgreSQL Service Demo
+name: PostgreSQL Service
 
 on:
   workflow_dispatch:
