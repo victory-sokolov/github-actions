@@ -67,6 +67,32 @@ This repository provides reusable GitHub Actions workflows for common CI/CD task
   - Security auditing
 - **Inputs**: `package-manager` (bun, pnpm, npm, auto)
 
+#### `python-ci.yml`
+- **Purpose**: Comprehensive CI pipeline for Python projects managed with uv or requirements files
+- **Features**:
+  - Supports projects in a `working-directory`
+  - Runs typos, ruff lint and formatting checks, and pytest with coverage upload
+- **Inputs**: `working-directory`, `python-version`, `uv-version`, `allow-test-failure`
+
+#### `python-lint.yml`
+- **Purpose**: Lightweight ruff lint and format check without syncing project dependencies
+- **Inputs**: `working-directory`, `lint-path`, `ruff-version`
+
+```yaml
+name: Python Lint
+
+on:
+  pull_request:
+
+jobs:
+  lint:
+    uses: victory-sokolov/github-actions/.github/workflows/python-lint.yml@main
+    with:
+      working-directory: python
+      lint-path: .
+      ruff-version: '0.1.15'
+```
+
 #### `semantic-release.yml`
 - **Purpose**: Run a project's Semantic Release workflow (tags, GitHub releases, changelog commits)
 - **Features**:

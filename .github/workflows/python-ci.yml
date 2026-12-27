@@ -3,6 +3,10 @@ name: Reusable Python CI
 on:
   workflow_call:
     inputs:
+      working-directory:
+        description: 'Directory containing pyproject.toml and the uv lockfile'
+        default: '.'
+        type: string
       python-version:
         description: 'Python version to use'
         default: '3.14'
@@ -20,12 +24,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.working-directory }}
   cancel-in-progress: true
 
 jobs:
   ci:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - name: 📥 Checkout commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,8 +47,8 @@ jobs:
         id: python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ hashFiles('.python-version') == '' && inputs.python-version || '' }}
-          python-version-file: ${{ hashFiles('.python-version') != '' && '.python-version' || '' }}
+          python-version: ${{ hashFiles(format('{0}/.python-version', inputs.working-directory)) == '' && inputs.python-version || '' }}
+          python-version-file: ${{ hashFiles(format('{0}/.python-version', inputs.working-directory)) != '' && format('{0}/.python-version', inputs.working-directory) || '' }}
 
       - name: 🚀 Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -52,9 +59,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .uv-cache
+            ${{ inputs.working-directory }}/.uv-cache
             ~/.cache/uv
-          key: uv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock', 'pyproject.toml', 'requirements*.txt') }}
+          key: uv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ hashFiles(format('{0}/uv.lock', inputs.working-directory), format('{0}/pyproject.toml', inputs.working-directory), format('{0}/requirements*.txt', inputs.working-directory)) }}
           restore-keys: |
             uv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-
             uv-${{ runner.os }}-
@@ -88,7 +95,7 @@ jobs:
         if: success()
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: ./coverage.xml
+          files: ${{ inputs.working-directory }}/coverage.xml
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
@@ -98,8 +105,8 @@ jobs:
         with:
           name: coverage-report
           path: |
-            coverage.xml
-            htmlcov/
-            .coverage
+            ${{ inputs.working-directory }}/coverage.xml
+            ${{ inputs.working-directory }}/htmlcov/
+            ${{ inputs.working-directory }}/.coverage
           retention-days: 7
           compression-level: 6
