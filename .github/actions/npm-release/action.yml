@@ -13,12 +13,16 @@ inputs:
     description: 'Node.js version'
     required: false
     default: '24'
+  working-directory:
+    description: 'Package directory for build, release and publish; dependencies are installed at the repository root'
+    required: false
+    default: '.'
   skip-version-check:
     description: 'Skip the exact-version lookup when this action publishes'
     required: false
     default: 'false'
   release-mode:
-    description: 'Release strategy (semantic or package-version; package-version supports GitHub Packages only)'
+    description: 'Release strategy (semantic or package-version)'
     required: false
     default: 'semantic'
   publish-strategy:
@@ -63,19 +67,14 @@ runs:
         esac
         case "$RELEASE_MODE" in
           semantic) ;;
-          package-version)
-            if [[ "$REGISTRY" != github ]]; then
-              echo "::error::package-version mode requires registry: github"
-              exit 1
-            fi
-            ;;
+          package-version) ;;
           *) echo "::error::release-mode must be semantic or package-version"; exit 1 ;;
         esac
         if [[ "$REGISTRY" == github && "$CROSS_SCOPE_AUTHORIZED" != true ]]; then
           echo "::error::Publishing to another owner scope requires publish-token with access to that namespace"
           exit 1
         fi
-        if [[ "$REGISTRY" == npm && "$PUBLISH_STRATEGY" == action ]]; then
+        if [[ "$REGISTRY" == npm && ( "$RELEASE_MODE" == package-version || "$PUBLISH_STRATEGY" == action ) ]]; then
           case "$NPM_ACCESS" in
             public|restricted) ;;
             *) echo "::error::npm-access must be public or restricted"; exit 1 ;;
@@ -105,11 +104,12 @@ runs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version }}
-        registry-url: https://npm.pkg.github.com
-        scope: ${{ inputs.package-scope || format('@{0}', github.repository_owner) }}
+        registry-url: ${{ inputs.registry == 'github' && 'https://npm.pkg.github.com' || '' }}
+        scope: ${{ inputs.registry == 'github' && (inputs.package-scope || format('@{0}', github.repository_owner)) || '' }}
 
     - name: 🏗️ Build
       if: inputs.skip-build != 'true'
+      working-directory: ${{ inputs.working-directory }}
       env:
         PM: ${{ steps.node-deps-cache.outputs.package-manager }}
       run: |
@@ -130,6 +130,7 @@ runs:
 
     - name: 🚀 Release
       if: inputs.release-mode == 'semantic'
+      working-directory: ${{ inputs.working-directory }}
       run: npx semantic-release
       shell: bash
       env:
@@ -139,6 +140,7 @@ runs:
 
     - name: Publish the exact package version
       if: inputs.release-mode == 'package-version' || inputs.publish-strategy == 'action'
+      working-directory: ${{ inputs.working-directory }}
       shell: bash
       env:
         NODE_AUTH_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || env.NPM_TOKEN }}

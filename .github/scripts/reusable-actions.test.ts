@@ -90,13 +90,14 @@ fi
 `, { mode: 0o755 });
     const script = join(actionsDirectory, 'npm-release', 'publish-package.sh');
 
-    function publish(lookup: string) {
+    function publish(lookup: string, registry = 'github', directory = cwd) {
         writeFileSync(calls, '');
         const result = Bun.spawnSync(['bash', script], {
-            cwd,
+            cwd: directory,
             env: {
                 ...process.env, PATH: `${cwd}:${process.env.PATH}`, CALLS: calls, LOOKUP: lookup,
-                REGISTRY: 'github', PACKAGE_SCOPE: '@example', SKIP_VERSION_CHECK: 'false',
+                REGISTRY: registry, PACKAGE_SCOPE: '@example', SKIP_VERSION_CHECK: 'false',
+                NPM_ACCESS: 'public', NODE_AUTH_TOKEN: '',
             },
         });
         return { result, calls: readFileSync(calls, 'utf8').trim().split('\n') };
@@ -112,4 +113,44 @@ fi
     const failed = publish('failed');
     expect(failed.result.exitCode).toBe(1);
     expect(failed.calls).toEqual([lookup]);
+
+    const workspace = join(cwd, 'packages', 'cli');
+    mkdirSync(workspace, { recursive: true });
+    writeFileSync(join(workspace, 'package.json'), '{"name":"@example/cli","version":"1.0.0"}');
+    const npmLookup = 'view @example/cli@1.0.0 version --registry https://registry.npmjs.org';
+    const npmFound = publish('found', 'npm', workspace);
+    expect(npmFound.result.exitCode).toBe(0);
+    expect(npmFound.calls).toEqual([npmLookup]);
+    const npmMissing = publish('missing', 'npm', workspace);
+    expect(npmMissing.result.exitCode).toBe(0);
+    expect(npmMissing.calls).toEqual([npmLookup, 'publish --registry https://registry.npmjs.org --access public']);
+    const npmFailed = publish('failed', 'npm', workspace);
+    expect(npmFailed.result.exitCode).toBe(1);
+    expect(npmFailed.calls).toEqual([npmLookup]);
+});
+
+test('npm release supports workspace package-version publishing without changing root defaults', () => {
+    const action = Bun.YAML.parse(readFileSync(join(actionsDirectory, 'npm-release', 'action.yml'), 'utf8')) as {
+        inputs: Record<string, { default: string }>;
+        runs: { steps: { name: string; run?: string; 'working-directory'?: string }[] };
+    };
+    expect(action.inputs['working-directory']?.default).toBe('.');
+    expect(action.inputs['release-mode']?.default).toBe('semantic');
+    const steps = action.runs.steps;
+    for (const name of ['🏗️ Build', '🚀 Release', 'Publish the exact package version']) {
+        expect(steps.find(step => step.name === name)?.['working-directory']).toBe('${{ inputs.working-directory }}');
+    }
+
+    const validate = steps.find(step => step.name === 'Validate release settings')?.run;
+    expect(validate).toBeDefined();
+    for (const [registry, access, code] of [
+        ['npm', 'public', 0],
+        ['npm', 'invalid', 1],
+        ['github', 'restricted', 0],
+    ] as const) {
+        const result = Bun.spawnSync(['bash', '-c', validate!], {
+            env: { ...process.env, REGISTRY: registry, NPM_ACCESS: access, RELEASE_MODE: 'package-version', PUBLISH_STRATEGY: 'semantic-release', CROSS_SCOPE_AUTHORIZED: 'true' },
+        });
+        expect(result.exitCode).toBe(code);
+    }
 });
