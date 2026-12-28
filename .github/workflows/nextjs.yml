@@ -14,10 +14,34 @@ on:
                 default: '.'
                 type: string
             package-manager:
-                description: 'Package manager to use (npm, pnpm, or bun)'
+                description: 'Package manager to use (npm, pnpm, bun, or auto)'
                 required: false
                 default: 'bun'
                 type: string
+            cache-dependencies:
+                description: 'Cache package-manager dependencies'
+                default: true
+                type: boolean
+            cache-nextjs:
+                description: 'Cache incremental Next.js build data'
+                default: true
+                type: boolean
+            upload-build-artifacts:
+                description: 'Upload generated build output'
+                default: true
+                type: boolean
+            run-react-doctor:
+                description: 'Run the project doctor script'
+                default: true
+                type: boolean
+            run-accessibility-tests:
+                description: 'Run the optional test:a11y script as an advisory check'
+                default: true
+                type: boolean
+            aggregate-check:
+                description: 'Keep the legacy build-and-export required check; parallel validation always aggregates'
+                default: true
+                type: boolean
             parallel-checks:
                 description: 'Run React Doctor on a separate runner when it can run without build output'
                 default: false
@@ -41,7 +65,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                task: ${{ fromJSON(inputs.parallel-checks && '["build", "checks"]' || '["build"]') }}
+                task: ${{ fromJSON(inputs.parallel-checks && inputs.run-react-doctor && '["build", "checks"]' || '["build"]') }}
         defaults:
             run:
                 working-directory: ${{ inputs.working-directory }}
@@ -50,25 +74,30 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             - name: Read .nvmrc if exists
               id: nvm
+              env:
+                  NODE_VERSION: ${{ inputs.node-version }}
               run: |
                   if [ -f .nvmrc ]; then
-                    echo "NODE_VERSION=$(cat .nvmrc)" >> "$GITHUB_OUTPUT"
-                  else
-                    echo "NODE_VERSION=${{ inputs.node-version }}" >> "$GITHUB_OUTPUT"
+                    NODE_VERSION=$(cat .nvmrc)
+                  elif [ -f "$GITHUB_WORKSPACE/.nvmrc" ]; then
+                    NODE_VERSION=$(cat "$GITHUB_WORKSPACE/.nvmrc")
                   fi
+                  echo "NODE_VERSION=$NODE_VERSION" >> "$GITHUB_OUTPUT"
 
-            - name: 📦 Setup dependencies with cache
+            - name: 📦 Setup dependencies
+              id: dependencies
               uses: $/.github/actions/node-deps-cache
               with:
                   package-manager: '${{ inputs.package-manager }}'
                   node-version: '${{ steps.nvm.outputs.NODE_VERSION }}'
                   working-directory: '${{ inputs.working-directory }}'
+                  cache-dependencies: ${{ inputs.cache-dependencies }}
 
             - name: Cache incremental Next.js build data
-              if: matrix.task == 'build'
+              if: matrix.task == 'build' && inputs.cache-nextjs
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               env:
-                  CACHE_PREFIX: ${{ runner.os }}-${{ runner.arch }}-nextjs-${{ inputs.working-directory }}-${{ steps.nvm.outputs.NODE_VERSION }}-${{ inputs.package-manager }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory)) }}
+                  CACHE_PREFIX: ${{ runner.os }}-${{ runner.arch }}-nextjs-${{ inputs.working-directory }}-${{ steps.nvm.outputs.NODE_VERSION }}-${{ steps.dependencies.outputs.package-manager }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) }}
               with:
                   path: ${{ inputs.working-directory }}/.next/cache
                   key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}
@@ -77,41 +106,35 @@ jobs:
             - name: 🏗️ Run build
               if: matrix.task == 'build'
               env:
+                  PACKAGE_MANAGER: ${{ steps.dependencies.outputs.package-manager }}
                   DOTENV_PRIVATE_KEY_LOCAL: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL }}
-              run: |
-                  if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-                    pnpm run build
-                  elif [ "${{ inputs.package-manager }}" == "bun" ]; then
-                    bun run build
-                  else
-                    npm run build
-                  fi
+              run: time "$PACKAGE_MANAGER" run build
 
             - name: 🩺 React Doctor
-              if: ${{ !inputs.parallel-checks || matrix.task == 'checks' }}
+              if: inputs.run-react-doctor && (!inputs.parallel-checks || matrix.task == 'checks')
+              env:
+                  PACKAGE_MANAGER: ${{ steps.dependencies.outputs.package-manager }}
+              run: time "$PACKAGE_MANAGER" run doctor
+
+            - name: Detect accessibility test script
+              if: matrix.task == 'build' && inputs.run-accessibility-tests
+              id: accessibility
               run: |
-                  if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-                    pnpm run doctor
-                  elif [ "${{ inputs.package-manager }}" == "bun" ]; then
-                    bun run doctor
-                  else
-                    npm run doctor
-                  fi
+                  node - <<'JS' >> "$GITHUB_OUTPUT"
+                  const { scripts = {} } = require('./package.json');
+                  const script = scripts['test:a11y'];
+                  console.log('available=' + (typeof script === 'string' && script.trim() !== ''));
+                  JS
 
             - name: 👁️ Run accessibility tests
-              if: matrix.task == 'build'
+              if: steps.accessibility.outputs.available == 'true'
               continue-on-error: true
-              run: |
-                  if [ "${{ inputs.package-manager }}" == "pnpm" ]; then
-                    pnpm run test:a11y
-                  elif [ "${{ inputs.package-manager }}" == "bun" ]; then
-                    bun run test:a11y
-                  else
-                    npm run test:a11y
-                  fi
+              env:
+                  PACKAGE_MANAGER: ${{ steps.dependencies.outputs.package-manager }}
+              run: time "$PACKAGE_MANAGER" run test:a11y
 
             - name: 📤 Upload build artifacts
-              if: matrix.task == 'build' && (success() || failure())
+              if: matrix.task == 'build' && inputs.upload-build-artifacts && (success() || failure())
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: build-artifacts-${{ inputs.package-manager }}
@@ -125,12 +148,13 @@ jobs:
                       !${{ inputs.working-directory }}/build/**/.*
                       !${{ inputs.working-directory }}/.next/**/.env*
                       !${{ inputs.working-directory }}/.next/cache/
+                      !${{ inputs.working-directory }}/.next/cache/**
                       !${{ inputs.working-directory }}/out/**/.*
                   retention-days: 7
                   compression-level: 6
 
     build-and-export:
-        if: ${{ always() }}
+        if: ${{ always() && (inputs.aggregate-check || (inputs.parallel-checks && inputs.run-react-doctor)) }}
         needs: validate
         runs-on: ubuntu-latest
         timeout-minutes: 2

@@ -171,9 +171,22 @@ jobs:
 
 Builds and validates a Next.js app with npm, pnpm, or Bun. `working-directory` defaults to the repository root and determines where the workflow installs dependencies, caches `.next/cache`, and collects build artifacts. The artifact includes generated output from `dist`, `build`, `.next`, and `out` when present. The Node version defaults to `24` and the package manager defaults to `bun`.
 
-Set `parallel-checks: true` to run React Doctor on a separate runner when it can run without build output or generated files. Use `build-and-export` as the required check. The reusable workflow cancels superseded PR runs. Callers can define separate concurrency for release promotion.
+Set `parallel-checks: true` to run React Doctor on a separate runner when it can run without build output or generated files. Sequential validation is the default to minimize runner minutes. The reusable workflow cancels superseded PR runs. Callers can define separate concurrency for release promotion.
 
-Run the app's regular test suite through `node-ci.yml` for compatible Bun or pnpm projects, or through a caller-owned job. The Next.js workflow runs `test:a11y` after the build as an advisory check.
+The following optional switches preserve existing defaults:
+
+| Input | Default | Purpose |
+| --- | --- | --- |
+| `cache-dependencies` | `true` | Disable package-manager caching when cold installation is faster. Applies to Bun, npm and pnpm. |
+| `cache-nextjs` | `true` | Disable `.next/cache` restore/save when it costs more than rebuilding. |
+| `upload-build-artifacts` | `true` | Disable generated output uploads when no downstream consumer needs them. |
+| `run-react-doctor` | `true` | Set false if another required check already runs the doctor script. |
+| `run-accessibility-tests` | `true` | Run the advisory `test:a11y` script only if declared. |
+| `aggregate-check` | `true` | Preserve the `build-and-export` required check. Set false for a single-runner workflow after making the actual `Next.js (build)` result required instead. Parallel validation always aggregates. |
+
+Benchmark cache timings per repository before disabling them. Do not upload artifacts or cache build data that may contain sensitive environment-specific output.
+
+Run the app's regular test suite through `node-ci.yml` for compatible Bun or pnpm projects, or through a caller-owned job. The Next.js workflow runs `test:a11y` after the build as an advisory check if the script exists. An enabled React Doctor check remains required.
 
 ```yaml
 jobs:
@@ -182,7 +195,10 @@ jobs:
     with:
       package-manager: bun
       working-directory: apps/web
-      parallel-checks: true
+      cache-dependencies: false
+      cache-nextjs: false
+      upload-build-artifacts: false
+      aggregate-check: false
 ```
 
 #### `swift.yml`

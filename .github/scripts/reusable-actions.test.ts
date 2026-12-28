@@ -154,3 +154,58 @@ test('npm release supports workspace package-version publishing without changing
         expect(result.exitCode).toBe(code);
     }
 });
+
+test('Next.js optimization inputs retain backwards-compatible defaults', () => {
+    const workflow = Bun.YAML.parse(readFileSync(join(githubDirectory, 'workflows', 'nextjs.yml'), 'utf8')) as {
+        on: { workflow_call: { inputs: Record<string, { default: boolean }> } };
+        jobs: Record<string, {
+            if?: string;
+            strategy?: { matrix: { task: string } };
+            steps: { name: string; if?: string; with?: Record<string, string>; env?: Record<string, string>; run?: string; 'continue-on-error'?: boolean }[];
+        }>;
+    };
+    const inputs = workflow.on.workflow_call.inputs;
+    for (const name of ['cache-dependencies', 'cache-nextjs', 'upload-build-artifacts', 'run-react-doctor', 'run-accessibility-tests', 'aggregate-check']) {
+        expect(inputs[name]?.default).toBe(true);
+    }
+    expect(inputs['parallel-checks']?.default).toBe(false);
+    const validate = workflow.jobs.validate;
+    expect(validate.strategy?.matrix.task).toContain('inputs.parallel-checks && inputs.run-react-doctor');
+    const steps = validate.steps;
+    expect(steps.find(step => step.name === '📦 Setup dependencies')?.with?.['cache-dependencies']).toBe('${{ inputs.cache-dependencies }}');
+    expect(steps.find(step => step.name === 'Cache incremental Next.js build data')?.if).toContain('inputs.cache-nextjs');
+    expect(steps.find(step => step.name === '📤 Upload build artifacts')?.if).toContain('inputs.upload-build-artifacts');
+    expect(steps.find(step => step.name === '🩺 React Doctor')?.if).toContain('inputs.run-react-doctor');
+    expect(workflow.jobs['build-and-export'].if).toContain('inputs.aggregate-check || (inputs.parallel-checks && inputs.run-react-doctor)');
+
+    const a11y = steps.find(step => step.name === '👁️ Run accessibility tests');
+    expect(a11y?.if).toBe("steps.accessibility.outputs.available == 'true'");
+    expect(a11y?.['continue-on-error']).toBe(true);
+    for (const name of ['🏗️ Run build', '🩺 React Doctor', '👁️ Run accessibility tests']) {
+        expect(steps.find(step => step.name === name)?.env?.PACKAGE_MANAGER).toBe('${{ steps.dependencies.outputs.package-manager }}');
+    }
+
+    const detect = steps.find(step => step.name === 'Detect accessibility test script')?.run;
+    expect(detect).toBeDefined();
+    const cwd = fixture();
+    const output = join(cwd, 'output');
+    for (const [scripts, available] of [[{}, false], [{ 'test:a11y': '' }, false], [{ 'test:a11y': 'echo ok' }, true]] as const) {
+        writeFileSync(join(cwd, 'package.json'), JSON.stringify({ scripts }));
+        writeFileSync(output, '');
+        const result = Bun.spawnSync(['bash', '-c', detect!], { cwd, env: { ...process.env, GITHUB_OUTPUT: output } });
+        expect(result.exitCode).toBe(0);
+        expect(readFileSync(output, 'utf8')).toBe(`available=${available}\n`);
+    }
+});
+
+test('dependency caching is optional for Bun, pnpm and npm', () => {
+    const action = Bun.YAML.parse(readFileSync(join(actionsDirectory, 'node-deps-cache', 'action.yml'), 'utf8')) as {
+        inputs: Record<string, { default: string }>;
+        runs: { steps: { name: string; if?: string; with?: Record<string, string> }[] };
+    };
+    expect(action.inputs['cache-dependencies'].default).toBe('true');
+    const steps = action.runs.steps;
+    expect(steps.find(step => step.name === '🌿 Setup Node.js')?.with?.cache).toContain("inputs.cache-dependencies == 'true'");
+    expect(steps.find(step => step.name === 'Setup pnpm')?.with?.cache).toBe("${{ inputs.cache-dependencies == 'true' }}");
+    expect(steps.find(step => step.name === 'Cache Bun dependencies')?.if).toContain("inputs.cache-dependencies == 'true'");
+});
