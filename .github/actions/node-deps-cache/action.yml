@@ -18,6 +18,10 @@ inputs:
     description: 'Optional Bun version override; by default resolve from project files'
     required: false
     default: ''
+  cache-dependencies:
+    description: 'Cache package-manager dependencies'
+    required: false
+    default: 'true'
   ignore-scripts:
     description: 'Skip package lifecycle scripts during Bun installation'
     required: false
@@ -60,7 +64,7 @@ runs:
       with:
         node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
         node-version-file: ${{ inputs.node-version-file }}
-        cache: ${{ steps.detect.outputs.package-manager == 'npm' && 'npm' || '' }}
+        cache: ${{ inputs.cache-dependencies == 'true' && steps.detect.outputs.package-manager == 'npm' && 'npm' || '' }}
         package-manager-cache: false
         cache-dependency-path: ${{ inputs.working-directory }}/${{ steps.detect.outputs.lockfile }}
         registry-url: ${{ inputs.registry == 'github' && 'https://npm.pkg.github.com' || '' }}
@@ -87,13 +91,13 @@ runs:
         console.log('version=' + (process.env.PNPM_VERSION || (hasPnpmVersion ? '' : 'latest')));
         JS
 
-    - name: Setup and cache pnpm
+    - name: Setup pnpm
       if: steps.detect.outputs.package-manager == 'pnpm'
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:
         version: ${{ steps.pnpm.outputs.version }}
         package_json_file: ${{ inputs.working-directory }}/package.json
-        cache: true
+        cache: ${{ inputs.cache-dependencies == 'true' }}
         cache_dependency_path: ${{ inputs.working-directory }}/${{ steps.detect.outputs.lockfile }}
 
     - name: Setup Bun
@@ -108,7 +112,7 @@ runs:
           '' }}
 
     - name: Cache Bun dependencies
-      if: steps.detect.outputs.package-manager == 'bun'
+      if: steps.detect.outputs.package-manager == 'bun' && inputs.cache-dependencies == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.bun/install/cache
