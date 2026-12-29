@@ -41,7 +41,10 @@ const version = (command) => {
 
 const print = (label, value) => console.log(`  ${label.padEnd(20)}${value}`);
 
-print('Node.js', version('node'));
+const runtime = process.env.JS_CI_RUNTIME ?? 'node';
+print('JavaScript runtime', runtime);
+if (runtime === 'node') print('Node.js', version('node'));
+if (runtime !== packageManager && runtime === 'bun') print('Bun', version('bun'));
 print(packageManager, version(packageManager));
 print('typos', typosVersion);
 

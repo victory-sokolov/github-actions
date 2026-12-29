@@ -6,6 +6,9 @@ inputs:
     description: 'Package manager (bun, pnpm, npm, or auto for lockfile detection). Defaults to bun.'
     required: false
     default: 'bun'
+  runtime:
+    description: 'JavaScript runtime for CI (node or bun); Bun requires the Bun package manager'
+    default: 'node'
   node-version:
     description: 'Node.js version to use'
     required: false
@@ -59,7 +62,15 @@ runs:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
       run: bash "$GITHUB_ACTION_PATH/detect-package-manager.sh"
 
+    - name: Validate CI runtime
+      shell: bash
+      env:
+        JS_CI_RUNTIME: ${{ inputs.runtime }}
+        PACKAGE_MANAGER: ${{ steps.detect.outputs.package-manager }}
+      run: bash "$GITHUB_ACTION_PATH/../node-ci-tasks/validate-runtime.sh"
+
     - name: 🌿 Setup Node.js
+      if: inputs.runtime == 'node'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
@@ -71,6 +82,7 @@ runs:
         scope: ${{ inputs.registry == 'github' && inputs.scope || '' }}
 
     - name: Node.js version
+      if: inputs.runtime == 'node'
       shell: bash
       run: |
         echo "Using Node.js version: $(node --version)"
@@ -125,6 +137,14 @@ runs:
       with:
         mode: firewall-free
 
+    - name: Configure CI runtime
+      shell: bash
+      env:
+        JS_CI_RUNTIME: ${{ inputs.runtime }}
+        REGISTRY: ${{ inputs.registry }}
+        PACKAGE_SCOPE: ${{ inputs.scope }}
+      run: bash "$GITHUB_ACTION_PATH/configure-runtime.sh"
+
     - name: Install dependencies
       shell: bash
       working-directory: ${{ inputs.working-directory }}
@@ -134,7 +154,7 @@ runs:
       run: |
         echo "📦 Installing dependencies using $PM..."
 
-        echo "Node.js version: $(node --version 2>/dev/null || echo 'Not available')"
+        echo "${JS_CI_RUNTIME} version: $("$JS_CI_RUNTIME" --version)"
 
         case "$PM" in
           bun)

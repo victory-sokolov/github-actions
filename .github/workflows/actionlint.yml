@@ -91,6 +91,10 @@ jobs:
       fail-fast: false
       matrix:
         package-manager: [bun, pnpm, npm]
+        runtime: [node]
+        include:
+          - package-manager: bun
+            runtime: bun
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,12 +112,13 @@ jobs:
         run: |
           mkdir -p .ci-fixture
           cd .ci-fixture
-          printf '%s\n' '{"name":"ci-fixture","version":"1.0.0","private":true,"scripts":{"lint":"touch lint.ok","test:coverage":"touch coverage.ok","build":"touch build.ok"}}' > package.json
+          printf '%s\n' '{"name":"ci-fixture","version":"1.0.0","private":true,"scripts":{"lint":"node runtime-check.cjs","test:coverage":"touch coverage.ok","build":"touch build.ok"}}' > package.json
+          printf '%s\n' 'const runtime = process.versions.bun ? "bun" : "node"; if (runtime !== process.env.JS_CI_RUNTIME) process.exit(1); require("node:fs").writeFileSync("lint.ok", runtime);' > runtime-check.cjs
           case "$PACKAGE_MANAGER" in
             bun)
               mkdir fixture-dependency
               printf '%s\n' '{"name":"fixture-dependency","version":"1.0.0"}' > fixture-dependency/package.json
-              npm pkg set dependencies.fixture-dependency=file:./fixture-dependency
+              bun -e 'const fs = require("node:fs"); const manifest = require("./package.json"); manifest.dependencies = {"fixture-dependency": "file:./fixture-dependency"}; fs.writeFileSync("package.json", JSON.stringify(manifest));'
               bun install --lockfile-only --ignore-scripts
               ;;
             npm) npm install --package-lock-only --ignore-scripts ;;
@@ -128,6 +133,7 @@ jobs:
         uses: $/.github/actions/node-deps-cache
         with:
           package-manager: auto
+          runtime: ${{ matrix.runtime }}
           working-directory: .ci-fixture
           bun-version: '1.4.5'
 
@@ -144,26 +150,31 @@ jobs:
         env:
           DETECTED_MANAGER: ${{ steps.dependencies.outputs.package-manager }}
           EXPECTED_MANAGER: ${{ matrix.package-manager }}
+          EXPECTED_RUNTIME: ${{ matrix.runtime }}
         run: |
           test "$DETECTED_MANAGER" = "$EXPECTED_MANAGER"
-          test -f lint.ok
+          test "$(cat lint.ok)" = "$EXPECTED_RUNTIME"
           test -f coverage.ok
           test ! -f build.ok
 
       - name: Prepare fixture for the nested action
         if: matrix.package-manager == 'bun'
-        run: |
-          node -e 'const fs = require("node:fs"); const manifest = require("./.ci-fixture/package.json"); delete manifest.scripts.build; fs.writeFileSync("package.json", JSON.stringify(manifest));'
+        working-directory: .ci-fixture
+        run: rm -f lint.ok coverage.ok
 
-      - name: Run the Turbo wrapper without a build script
+      - name: Run the Turbo wrapper
         if: matrix.package-manager == 'bun'
         uses: $/.github/actions/turbo
         with:
+          working-directory: .ci-fixture
           skip-build: 'true'
 
       - name: Verify the Turbo wrapper ran lint
         if: matrix.package-manager == 'bun'
+        working-directory: .ci-fixture
+        env:
+          EXPECTED_RUNTIME: ${{ matrix.runtime }}
         run: |
-          test -f lint.ok
+          test "$(cat lint.ok)" = "$EXPECTED_RUNTIME"
           test -f coverage.ok
           test ! -f build.ok

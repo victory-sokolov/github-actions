@@ -498,6 +498,35 @@ jobs:
       package-manager: 'bun'
 ```
 
+### Use Bun as the CI runtime
+
+The package manager and JavaScript runtime are separate settings. Existing callers continue to use Node by default, even with Bun as package manager.
+
+```yaml
+jobs:
+  ci:
+    uses: victory-sokolov/github-actions/.github/workflows/node-ci.yml@main
+    with:
+      package-manager: bun
+      runtime: bun
+```
+
+The same `runtime: bun` input is available on `nextjs.yml` and the dependency setup composite. With `package-manager: auto`, Bun runtime requires a detected Bun lockfile; npm/pnpm combinations fail early. The Bun version is resolved from the existing project settings. Node setup and .nvmrc resolution are skipped. A job-scoped `node` alias points to Bun so nested commands and shebangs use Bun; this does not remove GitHub's bundled Node runtime for third-party actions. Do not mix Node and Bun project runtime setup in the same job; use separate jobs instead.
+
+For direct composition (e.g. Nexus Hub), select the runtime once during dependency setup:
+
+```yaml
+- uses: victory-sokolov/github-actions/.github/actions/node-deps-cache@main
+  with:
+    package-manager: bun
+    runtime: bun
+- uses: victory-sokolov/github-actions/.github/actions/turbo@main
+  with:
+    package-manager: bun
+```
+
+The task and Turbo actions inherit the selected runtime, or accept an explicit `runtime` input. The existing lint, formatting, build, typecheck, test and audit scripts remain unchanged. GitHub Packages registry setup preserves the scope and references `NODE_AUTH_TOKEN` without writing the secret. Release-specific workflows and mixed independent-project CI remain unchanged.
+
 ## 🔧 Requirements
 
 ### For Node.js CI

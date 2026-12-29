@@ -209,3 +209,70 @@ test('dependency caching is optional for Bun, pnpm and npm', () => {
     expect(steps.find(step => step.name === 'Setup pnpm')?.with?.cache).toBe("${{ inputs.cache-dependencies == 'true' }}");
     expect(steps.find(step => step.name === 'Cache Bun dependencies')?.if).toContain("inputs.cache-dependencies == 'true'");
 });
+
+test('Bun runtime selection is opt-in and forwarded by CI and Turbo', () => {
+    const read = (path: string) => Bun.YAML.parse(readFileSync(join(githubDirectory, path), 'utf8')) as any;
+    const setup = read('actions/node-deps-cache/action.yml');
+    const tasks = read('actions/node-ci-tasks/action.yml');
+    const turbo = read('actions/turbo/action.yml');
+    const workflow = read('workflows/node-ci.yml');
+    const next = read('workflows/nextjs.yml');
+    expect(setup.inputs.runtime.default).toBe('node');
+    expect(tasks.inputs.runtime.default).toBe('');
+    expect(turbo.inputs.runtime.default).toBe('');
+    expect(workflow.on.workflow_call.inputs.runtime.default).toBe('node');
+    expect(next.on.workflow_call.inputs.runtime.default).toBe('node');
+    expect(setup.runs.steps.find((step: any) => step.name === '🌿 Setup Node.js').if).toBe("inputs.runtime == 'node'");
+    expect(turbo.runs.steps[0].with.runtime).toBe('${{ inputs.runtime }}');
+    for (const step of workflow.jobs.ci.steps.filter((step: any) => /node-deps-cache|node-ci-tasks/.test(step.uses ?? ''))) {
+        expect(step.with.runtime).toBe('${{ inputs.runtime }}');
+    }
+    expect(next.jobs.validate.steps.find((step: any) => step.name === '📦 Setup dependencies').with.runtime).toBe('${{ inputs.runtime }}');
+    expect(tasks.runs.steps[0].env.JS_CI_RUNTIME).toContain('env.JS_CI_RUNTIME');
+});
+
+test('task runner selects Bun for scripts and Turbo without affecting Node defaults', () => {
+    const cwd = fixture();
+    const script = join(actionsDirectory, 'node-ci-tasks', 'run-task.sh');
+    for (const executable of ['bun', 'bunx', 'pnpm', 'npm']) {
+        writeFileSync(join(cwd, executable), '#!/usr/bin/env bash\nprintf "%s\\n" "$*"\n', { mode: 0o755 });
+    }
+    function run(runtime: string, manager = 'bun', useTurbo = false, task = 'lint') {
+        return Bun.spawnSync(['bash', script, task], { cwd, env: {
+            ...process.env, PATH: cwd + ':' + process.env.PATH,
+            JS_CI_RUNTIME: runtime, PACKAGE_MANAGER: manager,
+            USE_TURBO: String(useTurbo), TURBO_FILTER: '*',
+        } });
+    }
+    expect(run('node').stdout.toString().trim()).toBe('run lint');
+    expect(run('bun').stdout.toString().trim()).toBe('run --bun lint');
+    expect(run('node', 'pnpm').stdout.toString().trim()).toBe('run lint');
+    expect(run('bun', 'pnpm').exitCode).toBe(1);
+    expect(run('invalid').exitCode).toBe(1);
+    expect(run('bun', 'bun', false, 'audit').stdout.toString().trim()).toBe('audit --moderate');
+    writeFileSync(join(cwd, 'turbo.json'), '{}');
+    expect(run('node', 'bun', true).stdout.toString().trim()).toBe('--no-install turbo run lint --filter=*');
+    expect(run('bun', 'bun', true).stdout.toString().trim()).toBe('--bun --no-install turbo run lint --filter=*');
+});
+
+test('Bun setup configures a job-scoped node alias and safe scoped registry config', () => {
+    const cwd = fixture();
+    const script = join(actionsDirectory, 'node-deps-cache', 'configure-runtime.sh');
+    const envFile = join(cwd, 'env');
+    const pathFile = join(cwd, 'path');
+    writeFileSync(envFile, '');
+    writeFileSync(pathFile, '');
+    const env = { ...process.env, GITHUB_ENV: envFile, GITHUB_PATH: pathFile, RUNNER_TEMP: cwd, REGISTRY: 'github', PACKAGE_SCOPE: '@example', NODE_AUTH_TOKEN: 'sentinel-token' };
+    const node = Bun.spawnSync(['bash', script], { env: { ...env, JS_CI_RUNTIME: 'node' } });
+    expect(node.exitCode).toBe(0);
+    expect(readFileSync(pathFile, 'utf8')).toBe('');
+    expect(readFileSync(envFile, 'utf8')).toBe('JS_CI_RUNTIME=node\n');
+    const bun = Bun.spawnSync(['bash', script], { env: { ...env, JS_CI_RUNTIME: 'bun' } });
+    expect(bun.exitCode).toBe(0);
+    const bin = readFileSync(pathFile, 'utf8').trim();
+    expect(Bun.spawnSync([join(bin, 'node'), '-e', 'if (!process.versions.bun) process.exit(1)']).exitCode).toBe(0);
+    const npmrc = readFileSync(join(bin, '.npmrc'), 'utf8');
+    expect(npmrc).toBe('@example:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n');
+    expect(npmrc).not.toContain('sentinel-token');
+    expect(readFileSync(envFile, 'utf8')).toContain('JS_CI_RUNTIME=bun');
+});
