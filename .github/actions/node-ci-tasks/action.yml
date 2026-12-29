@@ -5,6 +5,9 @@ inputs:
   package-manager:
     description: 'Package manager (bun, pnpm, or npm)'
     default: 'bun'
+  runtime:
+    description: 'JavaScript runtime (node or bun); defaults to the runtime selected by dependency setup'
+    default: ''
   working-directory:
     description: 'Directory containing package.json'
     default: '.'
@@ -48,7 +51,10 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
-      run: node "$GITHUB_ACTION_PATH/check-available-scripts.cjs"
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
+      run: |
+        bash "$GITHUB_ACTION_PATH/validate-runtime.sh"
+        "$JS_CI_RUNTIME" "$GITHUB_ACTION_PATH/check-available-scripts.cjs"
 
     - name: Display tool versions
       if: inputs.typos-version != ''
@@ -56,8 +62,10 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         TYPOS_VERSION: ${{ inputs.typos-version }}
-      run: node "$GITHUB_ACTION_PATH/display-tool-versions.cjs" "$PACKAGE_MANAGER" "$TYPOS_VERSION"
+      run: |
+        "$JS_CI_RUNTIME" "$GITHUB_ACTION_PATH/display-tool-versions.cjs" "$PACKAGE_MANAGER" "$TYPOS_VERSION"
 
     - name: Run lint
       if: steps.scripts.outputs.lint == 'true'
@@ -65,6 +73,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
       run: bash "$GITHUB_ACTION_PATH/run-task.sh" lint
@@ -75,6 +84,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
       run: bash "$GITHUB_ACTION_PATH/run-task.sh" format:check
@@ -85,6 +95,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
       run: bash "$GITHUB_ACTION_PATH/run-task.sh" typecheck
@@ -95,6 +106,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
       run: bash "$GITHUB_ACTION_PATH/run-task.sh" build
@@ -105,6 +117,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
         TEST_SCRIPT: ${{ steps.scripts.outputs.test_coverage == 'true' && 'test:coverage' || 'test' }}
@@ -116,6 +129,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
         FALLOW_BASE: ${{ inputs.fallow-base }}
@@ -127,6 +141,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
       run: bash "$GITHUB_ACTION_PATH/run-task.sh" jscpd
@@ -137,6 +152,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
       run: bash "$GITHUB_ACTION_PATH/run-task.sh" knip
@@ -147,6 +163,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        JS_CI_RUNTIME: ${{ inputs.runtime || env.JS_CI_RUNTIME || 'node' }}
         USE_TURBO: ${{ inputs.use-turbo }}
         TURBO_FILTER: ${{ inputs.turbo-filter }}
       run: bash "$GITHUB_ACTION_PATH/run-task.sh" audit

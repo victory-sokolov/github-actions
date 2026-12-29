@@ -4,6 +4,12 @@ inputs:
   package-manager:
     description: 'Package manager to use'
     default: 'bun'
+  runtime:
+    description: 'JavaScript runtime (node or bun); inherits dependency setup when omitted'
+    default: ''
+  working-directory:
+    description: 'Directory containing package.json'
+    default: '.'
   turbo-filter:
     description: 'Turbo filter'
     default: ''
@@ -17,6 +23,8 @@ runs:
     - uses: $/.github/actions/node-ci-tasks
       with:
         package-manager: ${{ inputs.package-manager }}
+        runtime: ${{ inputs.runtime }}
+        working-directory: ${{ inputs.working-directory }}
         use-turbo: 'true'
         turbo-filter: ${{ inputs.turbo-filter }}
         skip-build: ${{ inputs.skip-build }}

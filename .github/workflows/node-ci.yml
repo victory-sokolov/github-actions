@@ -47,6 +47,10 @@ on:
         description: 'Optional Bun version override; by default resolve from project files'
         default: ''
         type: string
+      runtime:
+        description: 'JavaScript runtime (node or bun)'
+        default: 'node'
+        type: string
       node-version:
         description: 'Node.js version to use'
         default: '24'
@@ -83,6 +87,7 @@ jobs:
         continue-on-error: true
 
       - name: 📄 Read .nvmrc if exists
+        if: inputs.runtime == 'node'
         id: nvm
         env:
           NODE_VERSION: ${{ inputs.node-version }}
@@ -123,6 +128,7 @@ jobs:
         uses: $/.github/actions/node-deps-cache
         with:
           package-manager: ${{ inputs.package-manager }}
+          runtime: ${{ inputs.runtime }}
           node-version: ${{ steps.nvm.outputs.NODE_VERSION }}
           bun-version: ${{ inputs.bun-version }}
           working-directory: ${{ inputs.working-directory }}
@@ -137,6 +143,7 @@ jobs:
         with:
           working-directory: ${{ inputs.working-directory }}
           package-manager: ${{ steps.dependencies.outputs.package-manager }}
+          runtime: ${{ inputs.runtime }}
           use-turbo: 'true'
           skip-build: ${{ inputs.skip-build }}
           run-tests: ${{ inputs.run-tests }}

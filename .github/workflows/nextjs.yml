@@ -3,6 +3,10 @@ name: nextjs
 on:
     workflow_call:
         inputs:
+            runtime:
+                description: 'JavaScript runtime (node or bun)'
+                default: 'node'
+                type: string
             node-version:
                 description: 'Node.js version to use'
                 required: false
@@ -55,7 +59,7 @@ permissions:
     contents: read
 
 concurrency:
-    group: reusable-nextjs-${{ github.workflow }}-${{ inputs.working-directory }}-${{ inputs.package-manager }}-${{ inputs.node-version }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+    group: reusable-nextjs-${{ github.workflow }}-${{ inputs.working-directory }}-${{ inputs.package-manager }}-${{ inputs.runtime }}-${{ inputs.node-version }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -73,6 +77,7 @@ jobs:
             - name: Checkout code
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             - name: Read .nvmrc if exists
+              if: inputs.runtime == 'node'
               id: nvm
               env:
                   NODE_VERSION: ${{ inputs.node-version }}
@@ -89,6 +94,7 @@ jobs:
               uses: $/.github/actions/node-deps-cache
               with:
                   package-manager: '${{ inputs.package-manager }}'
+                  runtime: ${{ inputs.runtime }}
                   node-version: '${{ steps.nvm.outputs.NODE_VERSION }}'
                   working-directory: '${{ inputs.working-directory }}'
                   cache-dependencies: ${{ inputs.cache-dependencies }}
@@ -97,7 +103,7 @@ jobs:
               if: matrix.task == 'build' && inputs.cache-nextjs
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               env:
-                  CACHE_PREFIX: ${{ runner.os }}-${{ runner.arch }}-nextjs-${{ inputs.working-directory }}-${{ steps.nvm.outputs.NODE_VERSION }}-${{ steps.dependencies.outputs.package-manager }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) }}
+                  CACHE_PREFIX: ${{ runner.os }}-${{ runner.arch }}-nextjs-${{ inputs.working-directory }}-${{ inputs.runtime }}-${{ steps.nvm.outputs.NODE_VERSION }}-${{ steps.dependencies.outputs.package-manager }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory), format('{0}/pnpm-lock.yaml', inputs.working-directory), format('{0}/bun.lock', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) }}
               with:
                   path: ${{ inputs.working-directory }}/.next/cache
                   key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}
@@ -120,7 +126,7 @@ jobs:
               if: matrix.task == 'build' && inputs.run-accessibility-tests
               id: accessibility
               run: |
-                  node - <<'JS' >> "$GITHUB_OUTPUT"
+                  "${JS_CI_RUNTIME:-node}" - <<'JS' >> "$GITHUB_OUTPUT"
                   const { scripts = {} } = require('./package.json');
                   const script = scripts['test:a11y'];
                   console.log('available=' + (typeof script === 'string' && script.trim() !== ''));
