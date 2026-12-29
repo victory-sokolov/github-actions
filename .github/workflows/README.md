@@ -37,6 +37,31 @@ Both the pull request and baseline approval callers should use the same Playwrig
 
 The comparison job uses read-only repository permissions. No secrets are declared by the reusable workflow; do not pass credentials through command inputs.
 
+### Fly.io review apps
+
+Use [fly-preview.yml](fly-preview.yml) from an `issue_comment` caller to deploy a trusted PR by commenting `@preview`. It acknowledges the comment, deploys the exact PR head, and replies with the preview URL. A configured fixed `app-name` is reused across PRs; a shared `postgres-app` provisions an isolated database per repository.
+
+By default, the workflow validates encrypted root `.env.local` and requires `DOTENV_PRIVATE_KEY_LOCAL` at deployment time. Existing callers retain this behaviour. A self-contained, secrets-free image build can instead set `use-dotenv: false`; the workflow then excludes dotenv files and does not inject the dotenv key. Set `database-build-secret: false` when the database URL is needed only at runtime (the Fly secret is still staged).
+
+For a monorepo with a custom preview Dockerfile and deployment config:
+
+```yaml
+jobs:
+  preview:
+    uses: victory-sokolov/github-actions/.github/workflows/fly-preview.yml@main
+    with:
+      org: ${{ vars.FLY_PREVIEW_ORG }}
+      app-name: example-preview
+      postgres-app: victory-preview-postgres
+      use-templates: false
+      use-dotenv: false
+      database-build-secret: false
+    secrets:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+```
+
+With `use-templates: false`, supply `Dockerfile.preview`, `Dockerfile.preview.dockerignore`, and the selected Fly config. Use a dedicated preview application; opting out of dotenv does not delete secrets from a pre-existing Fly app. Keep external integrations disabled or configure preview-only credentials.
+
 ### Template synchronization
 
 Use [template-sync.yml](template-sync.yml) for pinned, review-only upstream template updates. See the [manifest, GitHub App setup, conflict policy and Expo/Fastify caller](../actions/template-sync/README.md). Dry run is the default; apply mode opens or updates an App-owned review PR and never merges it.
