@@ -21,9 +21,17 @@ on:
             use-templates:
                 type: boolean
                 default: true
+            use-dotenv:
+                description: 'Validate and inject the encrypted root .env.local'
+                type: boolean
+                default: true
+            database-build-secret:
+                description: 'Pass the provisioned preview database URL to the image build'
+                type: boolean
+                default: true
         secrets:
             DOTENV_PRIVATE_KEY_LOCAL:
-                required: true
+                required: false
             FLY_API_TOKEN:
                 required: true
 
@@ -174,8 +182,17 @@ jobs:
                       echo "Using project override: Dockerfile.preview.dockerignore"
                   fi
 
+            - name: Validate preview context without dotenv
+              if: ${{ !inputs.use-dotenv && needs.authorize.outputs.cleanup != 'true' }}
+              run: |
+                  set -euo pipefail
+
+                  [[ -f Dockerfile.preview.dockerignore && ! -L Dockerfile.preview.dockerignore ]] || { echo "Missing preview ignore file"; exit 1; }
+                  # Append exclusions after project overrides so no dotenv files can enter the context.
+                  printf '\n# Preview: no local credentials\n**/.env*\n**/.npmrc\n**/*.pem\n**/*.key\n' >> Dockerfile.preview.dockerignore
+
             - name: Validate encrypted local environment
-              if: needs.authorize.outputs.cleanup != 'true'
+              if: inputs.use-dotenv && needs.authorize.outputs.cleanup != 'true'
               env:
                   HAS_KEY: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL != '' }}
               run: |
@@ -222,6 +239,8 @@ jobs:
                   REPOSITORY_ID: ${{ github.repository_id }}
                   EXPECTED_SHA: ${{ needs.authorize.outputs.sha }}
                   DOTENV_PRIVATE_KEY_LOCAL: ${{ secrets.DOTENV_PRIVATE_KEY_LOCAL }}
+                  USE_DOTENV: ${{ inputs.use-dotenv }}
+                  DATABASE_BUILD_SECRET: ${{ inputs.database-build-secret }}
               run: |
                   set -euo pipefail
 
@@ -230,7 +249,11 @@ jobs:
                       flyctl apps create "$FLY_APP" --org "$FLY_ORG"
                   fi
 
-                  printf 'DOTENV_PRIVATE_KEY_LOCAL=%s\n' "$DOTENV_PRIVATE_KEY_LOCAL" | flyctl secrets import --app "$FLY_APP" --stage
+                  dotenv_args=()
+                  if [[ "$USE_DOTENV" == true ]]; then
+                      printf 'DOTENV_PRIVATE_KEY_LOCAL=%s\n' "$DOTENV_PRIVATE_KEY_LOCAL" | flyctl secrets import --app "$FLY_APP" --stage
+                      dotenv_args+=(--build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL")
+                  fi
 
                   database_args=()
                   if [[ -n "$POSTGRES_APP" ]]; then
@@ -245,7 +268,9 @@ jobs:
                       database_url="postgresql://$database:$password@$POSTGRES_APP.internal:5432/$database"
                       echo "::add-mask::$database_url"
                       printf 'DATABASE_URL=%s\n' "$database_url" | flyctl secrets import --app "$FLY_APP" --stage
-                      database_args+=(--build-secret "DATABASE_URL=$database_url")
+                      if [[ "$DATABASE_BUILD_SECRET" == true ]]; then
+                          database_args+=(--build-secret "DATABASE_URL=$database_url")
+                      fi
                   fi
 
                   preview_origin="https://$FLY_APP.fly.dev"
@@ -256,9 +281,8 @@ jobs:
                       --env "NEXT_PUBLIC_APP_URL=$preview_origin" \
                       --env "PREVIEW_PR_NUMBER=$PR_NUMBER" \
                       --env "PREVIEW_COMMIT_SHA=$EXPECTED_SHA" \
-                      --build-secret "DOTENV_PRIVATE_KEY_LOCAL=$DOTENV_PRIVATE_KEY_LOCAL" \
                       --build-arg "DOTENV_BUILD_CACHE_KEY=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-                      --build-arg "PREVIEW_CACHE_SCOPE=$FLY_APP" "${database_args[@]}"
+                      --build-arg "PREVIEW_CACHE_SCOPE=$FLY_APP" "${dotenv_args[@]}" "${database_args[@]}"
                   echo "url=https://$FLY_APP.fly.dev" >> "$GITHUB_OUTPUT"
 
             - name: Destroy preview
