@@ -262,15 +262,26 @@ permissions:
 
 ## 🏗️ Swift CI Workflow
 
-The Swift CI workflow automatically runs linting, building, and testing for Swift projects.
+Use the same reusable workflow for Xcode projects and Swift Package Manager packages. Existing Xcode callers default to `build_system: xcode` and retain their current lint, build and test jobs.
 
-### 🔧 Configuration Options
+### Configuration Options
 
-This workflow has no inputs; it runs on macOS with Swift 6.2.
+| Input | Description | Default |
+|-------|-------------|---------|
+| `project_name` | Xcode project/scheme or Swift package name (required) | — |
+| `build_system` | `xcode` or `swiftpm` | `xcode` |
+| `package_path` | Directory containing Package.swift (SwiftPM only) | `.` |
+| `runner` | Runner with the required Swift toolchain | `macos-26` |
+| `run_build` | Build the project/package | `true` |
+| `run_unit_tests` | Run unit tests | `true` |
+| `run_ui_tests` | Xcode UI tests; not supported by SwiftPM | `false` |
+| `platform` | Xcode destination platform | `iOS Simulator` |
+| `device` | Xcode simulator device | `iPhone 17` |
+| `use_workspace` | Build an Xcode workspace instead of a project | `false` |
+| `test_target_name` | Custom Xcode unit test target | `{project_name}Tests` |
+| `ui_test_target_name` | Custom Xcode UI test target | `{project_name}UITests` |
 
-### 📋 Usage Example
-
-Add this to your `.github/workflows/swift-ci.yml` file:
+### Xcode caller
 
 ```yaml
 name: Swift CI
@@ -279,25 +290,33 @@ on:
   push:
     branches: [main, master]
   pull_request:
-    branches: [main, master]
 
 jobs:
   swift-ci:
     uses: victory-sokolov/github-actions/.github/workflows/swift.yml@main
+    with:
+      project_name: MyApp
 ```
 
-### 🎯 What It Does
+### SwiftPM caller
 
-1. **Linting**: Installs and runs SwiftLint for code style checks
-2. **Formatting Check**: Installs and runs SwiftFormat to check code formatting
-3. **Concurrency Checks**: Runs custom concurrency pattern checks
-4. **Building**: Sets up Swift 6.2 and builds the project
-5. **Testing**: Runs the test suite
+```yaml
+name: Swift CI
 
-### ⚠️ Requirements
+on:
+  push:
+    branches: [main]
+  pull_request:
 
-- Your repository must contain Swift code (Package.swift or .swift files)
-- macOS runners are used for compatibility with Swift tools
+jobs:
+  swift-ci:
+    uses: victory-sokolov/github-actions/.github/workflows/swift.yml@main
+    with:
+      project_name: MyPackage
+      build_system: swiftpm
+```
+
+SwiftPM runs `swift build` and `swift test` in the same job, sharing incremental build output. Set `run_build: false` for a test-only job, `run_unit_tests: false` for build-only, or `package_path` for a nested package. The runner must already provide the Swift toolchain; use macOS for Apple frameworks. SwiftPM does not install Xcode-specific linters, formatters, simulator tooling or Node.js, and rejects UI-test requests. App bundle creation, signing and artifact uploads remain in the consuming application's workflow since those are application-specific.
 
 ## 🚀 Semantic Release Workflow
 
