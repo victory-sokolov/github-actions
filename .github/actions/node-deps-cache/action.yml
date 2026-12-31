@@ -41,6 +41,10 @@ inputs:
     description: 'Scope for GitHub Packages (e.g., @victory-sokolov)'
     required: false
     default: ''
+  registry-token:
+    description: 'Optional registry authentication token, scoped to the install step'
+    required: false
+    default: ''
   working-directory:
     description: 'Working directory'
     required: false
@@ -150,8 +154,15 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
+        REGISTRY: ${{ inputs.registry }}
+        NODE_AUTH_TOKEN: ${{ inputs.registry-token || env.NODE_AUTH_TOKEN }}
         PM: ${{ steps.detect.outputs.package-manager }}
       run: |
+        if [[ "$REGISTRY" == github && -z "$NODE_AUTH_TOKEN" ]]; then
+          echo "::error::GitHub Packages requires an authorized package-read token"
+          exit 1
+        fi
+
         echo "📦 Installing dependencies using $PM..."
 
         echo "${JS_CI_RUNTIME} version: $("$JS_CI_RUNTIME" --version)"

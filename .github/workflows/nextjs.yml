@@ -12,6 +12,14 @@ on:
                 required: false
                 default: '24'
                 type: string
+            package-registry:
+                description: 'Registry for scoped private dependencies (npm or github)'
+                default: 'npm'
+                type: string
+            package-scope:
+                description: 'Scope of GitHub Packages dependencies'
+                default: ''
+                type: string
             working-directory:
                 description: 'Path to the Next.js app relative to the repository root'
                 required: false
@@ -51,6 +59,9 @@ on:
                 default: false
                 type: boolean
         secrets:
+            PACKAGE_READ_TOKEN:
+                description: 'Optional least-privilege package-read credential; required for github registry'
+                required: false
             DOTENV_PRIVATE_KEY_LOCAL:
                 description: 'dotenvx private key for an encrypted .env.local'
                 required: false
@@ -89,6 +100,17 @@ jobs:
                   fi
                   echo "NODE_VERSION=$NODE_VERSION" >> "$GITHUB_OUTPUT"
 
+            - name: Validate private registry configuration
+              if: inputs.package-registry == 'github'
+              env:
+                  HAS_TOKEN: ${{ secrets.PACKAGE_READ_TOKEN != '' }}
+                  SCOPE: ${{ inputs.package-scope }}
+              run: |
+                  [[ "$HAS_TOKEN" == true && "$SCOPE" =~ ^@[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || {
+                    echo "::error::Private registry requires PACKAGE_READ_TOKEN and package-scope"
+                    exit 1
+                  }
+
             - name: 📦 Setup dependencies
               id: dependencies
               uses: $/.github/actions/node-deps-cache
@@ -98,6 +120,9 @@ jobs:
                   node-version: '${{ steps.nvm.outputs.NODE_VERSION }}'
                   working-directory: '${{ inputs.working-directory }}'
                   cache-dependencies: ${{ inputs.cache-dependencies }}
+                  registry: ${{ inputs.package-registry }}
+                  scope: ${{ inputs.package-scope }}
+                  registry-token: ${{ inputs.package-registry == 'github' && secrets.PACKAGE_READ_TOKEN || '' }}
 
             - name: Cache incremental Next.js build data
               if: matrix.task == 'build' && inputs.cache-nextjs
