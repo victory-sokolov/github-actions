@@ -54,7 +54,7 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - name: Run opencode
-              uses: sst/opencode/github@a448ad5c1c124f63b3395a2099a9f19269282247 # v2.6.4
+              uses: sst/opencode/github@bd15a6c20e7fc1af357e209f5627f184e644c40c # v2.6.6
               env:
                   OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
               with:
