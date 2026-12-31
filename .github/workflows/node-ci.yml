@@ -3,6 +3,14 @@ name: Reusable Node.js CI
 on:
   workflow_call:
     inputs:
+      package-registry:
+        description: 'Registry for scoped private dependencies (npm or github)'
+        default: 'npm'
+        type: string
+      package-scope:
+        description: 'Scope of GitHub Packages dependencies'
+        default: ''
+        type: string
       working-directory:
         description: 'Directory containing package.json and the lockfile'
         default: '.'
@@ -55,6 +63,11 @@ on:
         description: 'Node.js version to use'
         default: '24'
         type: string
+    secrets:
+      PACKAGE_READ_TOKEN:
+        description: 'Optional least-privilege package-read credential; required for github registry'
+        required: false
+
 permissions:
   contents: read
 
@@ -123,6 +136,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Validate private registry configuration
+        if: inputs.package-registry == 'github'
+        env:
+          HAS_TOKEN: ${{ secrets.PACKAGE_READ_TOKEN != '' }}
+          SCOPE: ${{ inputs.package-scope }}
+        run: |
+          [[ "$HAS_TOKEN" == true && "$SCOPE" =~ ^@[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || {
+            echo "::error::Private registry requires PACKAGE_READ_TOKEN and package-scope"
+            exit 1
+          }
+
       - name: 📦 Setup dependencies with cache
         id: dependencies
         uses: $/.github/actions/node-deps-cache
@@ -131,6 +155,9 @@ jobs:
           runtime: ${{ inputs.runtime }}
           node-version: ${{ steps.nvm.outputs.NODE_VERSION }}
           bun-version: ${{ inputs.bun-version }}
+          registry: ${{ inputs.package-registry }}
+          scope: ${{ inputs.package-scope }}
+          registry-token: ${{ inputs.package-registry == 'github' && secrets.PACKAGE_READ_TOKEN || '' }}
           working-directory: ${{ inputs.working-directory }}
 
       - name: 🐶 Reviewdog
