@@ -41,6 +41,10 @@ inputs:
     description: 'Optional GitHub Packages token (required for a different owner scope)'
     required: false
     default: ''
+  npm-auth:
+    description: 'Authentication for npmjs.org (oidc or legacy token)'
+    required: false
+    default: 'oidc'
   npm-access:
     description: 'Access level when the action publishes to npm (public or restricted)'
     required: false
@@ -55,6 +59,8 @@ runs:
         REGISTRY: ${{ inputs.registry }}
         PUBLISH_STRATEGY: ${{ inputs.publish-strategy }}
         NPM_ACCESS: ${{ inputs.npm-access }}
+        NPM_AUTH: ${{ inputs.npm-auth }}
+        HAS_NPM_TOKEN: ${{ env.NPM_TOKEN != '' }}
         CROSS_SCOPE_AUTHORIZED: ${{ inputs.publish-token != '' || inputs.package-scope == '' || inputs.package-scope == format('@{0}', github.repository_owner) }}
       run: |
         case "$REGISTRY" in
@@ -73,6 +79,18 @@ runs:
         if [[ "$REGISTRY" == github && "$CROSS_SCOPE_AUTHORIZED" != true ]]; then
           echo "::error::Publishing to another owner scope requires publish-token with access to that namespace"
           exit 1
+        fi
+        if [[ "$REGISTRY" == npm ]]; then
+          case "$NPM_AUTH" in
+            oidc) ;;
+            token)
+              if [[ "$HAS_NPM_TOKEN" != true ]]; then
+                echo "::error::npm-auth: token requires NPM_TOKEN"
+                exit 1
+              fi
+              ;;
+            *) echo "::error::npm-auth must be oidc or token"; exit 1 ;;
+          esac
         fi
         if [[ "$REGISTRY" == npm && ( "$RELEASE_MODE" == package-version || "$PUBLISH_STRATEGY" == action ) ]]; then
           case "$NPM_ACCESS" in
@@ -107,6 +125,22 @@ runs:
         registry-url: ${{ inputs.registry == 'github' && 'https://npm.pkg.github.com' || '' }}
         scope: ${{ inputs.registry == 'github' && (inputs.package-scope || format('@{0}', github.repository_owner)) || '' }}
 
+    - name: Validate npm trusted publishing
+      if: inputs.registry == 'npm' && inputs.npm-auth == 'oidc'
+      shell: bash
+      run: |
+        if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+          echo "::error::npm trusted publishing requires id-token: write on the calling release job"
+          exit 1
+        fi
+        node_version=$(node --version)
+        npm_version=$(npm --version)
+        if ! printf '%s\n' 22.14.0 "${node_version#v}" | sort -V -C ||
+           ! printf '%s\n' 11.5.1 "$npm_version" | sort -V -C; then
+          echo "::error::npm trusted publishing requires Node.js >=22.14.0 and npm >=11.5.1; select a newer node-version"
+          exit 1
+        fi
+
     - name: 🏗️ Build
       if: inputs.skip-build != 'true'
       working-directory: ${{ inputs.working-directory }}
@@ -135,15 +169,16 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
-        NPM_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || (inputs.registry == 'npm' && env.NPM_TOKEN) || '' }}
-        NODE_AUTH_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || (inputs.registry == 'npm' && env.NPM_TOKEN) || '' }}
+        NPM_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || (inputs.registry == 'npm' && inputs.npm-auth == 'token' && env.NPM_TOKEN) || '' }}
+        NODE_AUTH_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || (inputs.registry == 'npm' && inputs.npm-auth == 'token' && env.NPM_TOKEN) || '' }}
 
     - name: Publish the exact package version
       if: inputs.release-mode == 'package-version' || inputs.publish-strategy == 'action'
       working-directory: ${{ inputs.working-directory }}
       shell: bash
       env:
-        NODE_AUTH_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || env.NPM_TOKEN }}
+        NODE_AUTH_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || (inputs.registry == 'npm' && inputs.npm-auth == 'token' && env.NPM_TOKEN) || '' }}
+        NPM_TOKEN: ${{ inputs.registry == 'github' && (inputs.publish-token || github.token) || (inputs.registry == 'npm' && inputs.npm-auth == 'token' && env.NPM_TOKEN) || '' }}
         REGISTRY: ${{ inputs.registry }}
         SKIP_VERSION_CHECK: ${{ inputs.skip-version-check }}
         PACKAGE_SCOPE: ${{ inputs.package-scope || format('@{0}', github.repository_owner) }}
