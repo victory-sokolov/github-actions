@@ -132,10 +132,11 @@ fi
 test('npm release supports workspace package-version publishing without changing root defaults', () => {
     const action = Bun.YAML.parse(readFileSync(join(actionsDirectory, 'npm-release', 'action.yml'), 'utf8')) as {
         inputs: Record<string, { default: string }>;
-        runs: { steps: { name: string; run?: string; 'working-directory'?: string }[] };
+        runs: { steps: { name: string; run?: string; env?: Record<string, string>; if?: string; 'working-directory'?: string }[] };
     };
     expect(action.inputs['working-directory']?.default).toBe('.');
     expect(action.inputs['release-mode']?.default).toBe('semantic');
+    expect(action.inputs['npm-auth']?.default).toBe('oidc');
     const steps = action.runs.steps;
     for (const name of ['🏗️ Build', '🚀 Release', 'Publish the exact package version']) {
         expect(steps.find(step => step.name === name)?.['working-directory']).toBe('${{ inputs.working-directory }}');
@@ -143,16 +144,42 @@ test('npm release supports workspace package-version publishing without changing
 
     const validate = steps.find(step => step.name === 'Validate release settings')?.run;
     expect(validate).toBeDefined();
-    for (const [registry, access, code] of [
-        ['npm', 'public', 0],
-        ['npm', 'invalid', 1],
-        ['github', 'restricted', 0],
+    for (const [registry, access, auth, hasToken, code] of [
+        ['npm', 'public', 'oidc', 'false', 0],
+        ['npm', 'public', 'token', 'true', 0],
+        ['npm', 'public', 'token', 'false', 1],
+        ['npm', 'public', 'invalid', 'false', 1],
+        ['npm', 'invalid', 'oidc', 'false', 1],
+        ['github', 'restricted', 'oidc', 'false', 0],
     ] as const) {
         const result = Bun.spawnSync(['bash', '-c', validate!], {
-            env: { ...process.env, REGISTRY: registry, NPM_ACCESS: access, RELEASE_MODE: 'package-version', PUBLISH_STRATEGY: 'semantic-release', CROSS_SCOPE_AUTHORIZED: 'true' },
+            env: { ...process.env, REGISTRY: registry, NPM_ACCESS: access, NPM_AUTH: auth, HAS_NPM_TOKEN: hasToken, RELEASE_MODE: 'package-version', PUBLISH_STRATEGY: 'semantic-release', CROSS_SCOPE_AUTHORIZED: 'true' },
         });
         expect(result.exitCode).toBe(code);
     }
+
+    for (const name of ['🚀 Release', 'Publish the exact package version']) {
+        const env = steps.find(step => step.name === name)?.env;
+        expect(env?.NODE_AUTH_TOKEN).toContain("inputs.npm-auth == 'token' && env.NPM_TOKEN");
+        expect(env?.NPM_TOKEN).toContain("inputs.npm-auth == 'token' && env.NPM_TOKEN");
+    }
+    const preflight = steps.find(step => step.name === 'Validate npm trusted publishing');
+    expect(preflight?.if).toBe("inputs.registry == 'npm' && inputs.npm-auth == 'oidc'");
+    const cwd = fixture();
+    writeFileSync(join(cwd, 'npm'), '#!/usr/bin/env bash\necho "$MOCK_NPM_VERSION"\n', { mode: 0o755 });
+    writeFileSync(join(cwd, 'node'), '#!/usr/bin/env bash\necho "$MOCK_NODE_VERSION"\n', { mode: 0o755 });
+    function checkOidc(token: string, version: string, nodeVersion = 'v22.14.0') {
+        return Bun.spawnSync(['bash', '-c', preflight!.run!], {
+            env: {
+                ...process.env, PATH: `${cwd}:${process.env.PATH}`, MOCK_NPM_VERSION: version, MOCK_NODE_VERSION: nodeVersion,
+                ACTIONS_ID_TOKEN_REQUEST_URL: 'https://example.invalid', ACTIONS_ID_TOKEN_REQUEST_TOKEN: token,
+            },
+        });
+    }
+    expect(checkOidc('', '11.5.1').stdout.toString()).toContain('id-token: write');
+    expect(checkOidc('test-token', '11.5.0').stdout.toString()).toContain('npm >=11.5.1');
+    expect(checkOidc('test-token', '11.5.1', 'v22.13.0').exitCode).toBe(1);
+    expect(checkOidc('test-token', '11.5.1').exitCode).toBe(0);
 });
 
 test('Next.js optimization inputs retain backwards-compatible defaults', () => {
