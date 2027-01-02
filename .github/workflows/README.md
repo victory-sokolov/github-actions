@@ -378,14 +378,12 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-      packages: write
+      id-token: write
     steps:
       - uses: victory-sokolov/github-actions/.github/actions/npm-release@main
         with:
           package-manager: npm
           registry: npm
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
 
 #### Release to GitHub Packages
@@ -436,7 +434,7 @@ permissions:
 ### ⚠️ Requirements
 
 - `semantic-release` configured in your project
-- For npm with token authentication, pass `NPM_TOKEN`. Set public access in your publishing configuration for publicly installable scoped packages.
+- For npm, configure trusted publishing for the calling workflow and grant `id-token: write`. Use `npm-auth: token` and pass `NPM_TOKEN` only during migration. Set public access in your publishing configuration for publicly installable scoped packages.
 - Your `package.json` must have the correct scope for GitHub Packages
 
 ## 📋 Drizzle ORM Workflow Details
